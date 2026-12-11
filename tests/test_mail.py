@@ -64,7 +64,7 @@ class Parsing(unittest.TestCase):
 
     def test_invitation_times(self):
         self.assertEqual(emlx.parse_ics(ICS), {"method": "REQUEST", "start": "2026-12-10 09:30", "attendees": 2,
-                                               "recurring": False})
+                                               "recurring": False, "uid": "040000008200E00074C5B7101A82E008@corp"})
         allday = emlx.parse_ics("BEGIN:VEVENT\nDTSTART;VALUE=DATE:20261224\nEND:VEVENT")
         self.assertEqual(allday["start"], "2026-12-24")
         utc = emlx.parse_ics("METHOD:CANCEL\nBEGIN:VEVENT\nDTSTART:20261210T083000Z\nEND:VEVENT")
@@ -183,7 +183,8 @@ class OnDisk(unittest.TestCase):
         side.parent.mkdir(parents=True)
         side.write_text(ICS)
         self.assertEqual(emlx.invite_of(emlx.parse_emlx(path), path),
-                         {"method": "CANCEL", "start": "2026-12-10 09:30", "attendees": 2, "recurring": False})
+                         {"method": "CANCEL", "start": "2026-12-10 09:30", "attendees": 2, "recurring": False,
+                          "uid": "040000008200E00074C5B7101A82E008@corp"})
 
         plain = EmailMessage()
         plain.set_content("No meeting here.")

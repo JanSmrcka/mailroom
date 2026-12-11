@@ -8,7 +8,9 @@ from mailroom import notes, text, ui
 
 class Formatting(unittest.TestCase):
     def test_markdown_is_neutralised(self):
-        self.assertEqual(notes.md("- fix #EC-12 [[x]] <b>\n now"), r"fix \#EC-12 \[\[x\]\] \<b> now")
+        self.assertEqual(notes.md("- fix #EC-12 [[x]] <b>\n now"), r"fix \#EC-12 \[\[x\]\] \<b\> now")
+        self.assertEqual(notes.md("Invoice https://www.evil.example/pay ![[x]] %%"),     # předmět, odesílatel
+                         r"Invoice evil.example (link in the e-mail) \!\[\[x\]\] \%\%")
 
     def test_thread_title(self):
         self.assertEqual(text.thread_title("RE: Fw: Deploy plan"), "Deploy plan")

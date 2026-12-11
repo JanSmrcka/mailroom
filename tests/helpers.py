@@ -29,6 +29,7 @@ DTSTART:16010101T030000
 END:STANDARD
 END:VTIMEZONE
 BEGIN:VEVENT
+UID:040000008200E00074C5B7101A82E008@corp
 ATTENDEE;CN=Bob:mailto:bob@x
 ATTENDEE;CN="Carol
  White":mailto:carol@x
@@ -57,10 +58,11 @@ def mail(id, conversation=1, sent=False, minutes=0, **extra):
     return m
 
 
-def invitation(id, start="2026-12-10 09:30", attendees=3, method="REQUEST", **extra):
+def invitation(id, start="2026-12-10 09:30", attendees=3, method="REQUEST", uid=None, **extra):
     """Zpráva s pozvánkou na schůzku."""
     extra.setdefault("subject", "Planning")
-    return mail(id, conversation=id, invite={"method": method, "start": start, "attendees": attendees}, **extra)
+    return mail(id, conversation=id, invite={"method": method, "start": start, "attendees": attendees, "uid": uid},
+                **extra)
 
 
 def summary(**lists):

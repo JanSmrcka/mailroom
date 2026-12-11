@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   NO_MESSAGE, ago, days, draftHud, engineError, isReplied, isTask, keywords, menuBadge, oneLine, overdue,
-  personName, personOf, pollUntil, problemsOf, qualityLine, replyScript, ruleText, runFinished, short, splitReplied,
+  messageId, personName, personOf, pollUntil, problemsOf, qualityLine, replyScript, ruleText, runFinished, short, splitReplied,
   mdPlain, mdText, threads, until,
 } from "../src/pure.ts";
 import type { Draft, Item, Waiting } from "../src/pure.ts";
@@ -158,6 +158,13 @@ test("reply script quotes names and replies to all for own mail", () => {
   assert.throws(() => replyScript(draft({ id: null })));
 });
 
+test("reply script checks the Message-ID, so a renumbered id cannot pick another mail", () => {
+  const script = replyScript(draft({ id: 7, link: "message://%3Cabc%22x%40example.com%3E" }));
+  assert.match(script, /if message id of \(item 1 of found\) does not contain "abc\\"x@example.com" then error/);
+  assert.ok(script.indexOf("does not contain") < script.indexOf("reply (item 1"));
+  assert.doesNotMatch(replyScript(draft({ link: null })), /message id of/);
+});
+
 test("draft report: where the text ended up, caution first", () => {
   const hud = (stage: "pasted" | "reply" | "mail" | "clipboard", caution: string | null = null, problem: string | null = null) =>
     draftHud({ stage, caution, problem });
@@ -204,7 +211,11 @@ test("mail text inside Markdown cannot render as an image, a link or HTML", () =
     const shown = mdText(hostile);
     assert.doesNotMatch(shown.replace(/\\./g, ""), /[\\`*_[\]<>|~#&!]/, hostile);
     assert.ok(!shown.includes("\n"), hostile);
-    assert.equal(mdPlain(shown), hostile.replace(/\s+/g, " "));
+    assert.doesNotMatch(shown, /https?:|www\./i, hostile);
   }
   assert.equal(mdText("Re: Offer 2027 (final), 8 %."), "Re: Offer 2027 (final), 8 %.");
+  assert.equal(mdPlain(mdText("`code` *bold* ~~gone~~ a|b")), "`code` *bold* ~~gone~~ a|b");
+  assert.equal(mdText("Invoice https://www.evil.example/login now"), "Invoice evil.example (link in the e-mail) now");
+  assert.equal(mdText("see www.evil.com/x ok"), "see evil.com (link in the e-mail) ok");
+  assert.equal(mdText("Write to info@www.example.com"), "Write to info@www.example.com");
 });

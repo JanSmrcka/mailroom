@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 import datetime as dt
-import os
 import sqlite3
 from pathlib import Path
 
 from . import feedback
-from .notes import md, notes_dir
+from .notes import md, notes_dir, write_note
 from .store import CLOSABLE, get_meta, set_meta
 
 CLOSED_BY = {"user": "you", "reply": "your reply", "unflag": "flag removed", "expired": "it passed",
@@ -75,7 +74,5 @@ def write(db: sqlite3.Connection, cfg: dict, now: dt.datetime) -> Path:
             + "".join(f"## {title}\n\n" + "\n".join(lines) + "\n\n" for title, lines in sections if lines))
     path = notes_dir(cfg) / f"{week} Mail review.md"
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.tmp")
-    tmp.write_text(text.rstrip("\n") + "\n", encoding="utf-8")
-    os.replace(tmp, path)
+    write_note(path, text)
     return path

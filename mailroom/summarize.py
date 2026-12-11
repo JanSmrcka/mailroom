@@ -30,17 +30,28 @@ def summarize(messages: list[dict], cfg: dict, singly: bool = False) -> dict:
             except (Exception, SystemExit) as e:
                 print(f"  zprávu {pair[1]['id']} model nezvládl ({error_line(e, 120)}) – zůstane neroztříděná.")
         return result
-    _sort(cfg, system, numbered, result)
+    _sort_apart(cfg, system, numbered, result)
     placed = {item["email"] for key in PLACES for item in result[key]}
     missed = [(n, m) for n, m in numbered if not m["sent"] and n not in placed]
     if missed:
         print(f"  model vynechal {len(missed)} zpráv, ptám se na ně znovu …")
-        _sort(cfg, system, missed, result)
+        _sort_apart(cfg, system, missed, result)
     return result
+
+
+def _sort_apart(cfg: dict, system: str, numbered: list[tuple[int, dict]], result: dict) -> None:
+    """Jako _sort, ale e-mail, který se tváří jako zadání, dostane model zvlášť: nesdílí kontext
+    s jinými, takže jim nemůže přiřknout úkol, prioritu ani termín (pravidlo v ingest platí jen
+    pro něj samotný)."""
+    _sort(cfg, system, [p for p in numbered if not p[1].get("suspect")], result)
+    for pair in (p for p in numbered if p[1].get("suspect")):
+        _sort(cfg, system, [pair], result)
 
 
 def _sort(cfg: dict, system: str, numbered: list[tuple[int, dict]], result: dict) -> None:
     """Roztřídí zprávy po dávkách a přidá do `result`, co na ně model řekl."""
+    if not numbered:
+        return
     # čtvrtina kontextu zůstává na zadání a odpověď
     batches = _batches([(n, prompts.format_email(n, m)) for n, m in numbered], prompts.char_budget(cfg, 0.75))
     for i, batch in enumerate(batches, 1):

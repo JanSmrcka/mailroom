@@ -188,14 +188,17 @@ def close_invites(db: sqlite3.Connection, sent: list[dict], now: dt.datetime) ->
 
 def cancel_invites(db: sqlite3.Connection, m: dict, now: dt.datetime) -> set[str]:
     """Organizátor schůzku zrušil → jeho starší otevřená pozvánka téhož názvu se zavírá (novou
-    pozvánku po zrušení ne, a ne tu, kterou jste si po zrušení sami vrátili). Volající drží transakci."""
+    pozvánku po zrušení ne, a ne tu, kterou jste si po zrušení sami vrátili). Odesílatele lze
+    podvrhnout, proto pozvánku se známým UID zavře jen zrušení s týmž UID; podle vlákna a adresy
+    jen starší pozvánky, u kterých UID uložené není. Volající drží transakci."""
     at = m["received"].isoformat()
+    uid = (m.get("invite") or {}).get("uid")
     rows = db.execute(
         f"SELECT i.id, {RUN_DAY} AS day FROM items i JOIN runs r ON r.id = i.run_id "
         "JOIN messages s ON s.id = i.message_id WHERE i.kind = 'invite' AND i.status = 'open' "
         "AND (i.kept_at IS NULL OR i.kept_at < ?) AND i.text = ? AND s.received < ? "
-        "AND (s.conversation = ? OR s.address = ?)",
-        (at, thread_title(m["subject"]), at, m["conversation"], m.get("address") or "")).fetchall()
+        "AND (i.uid = ? OR (i.uid IS NULL AND (s.conversation = ? OR s.address = ?)))",
+        (at, thread_title(m["subject"]), at, uid, m["conversation"], m.get("address") or "")).fetchall()
     for r in rows:
         close_item(db, r["id"], "cancelled", now)
     return {r["day"] for r in rows}
