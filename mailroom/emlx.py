@@ -159,6 +159,14 @@ def _zone(name: str | None):
         return None
 
 
+def ics_uid(ics: str) -> str | None:
+    """UID události: pozvánka a její zrušení ho mají stejný (RFC 5546)."""
+    ics = re.sub(r"\r?\n[ \t]", "", ics[:MAX_ICS_CHARS])
+    begin = ics.find("BEGIN:VEVENT")
+    uid = re.search(r"(?m)^UID[^:\r\n]*:([^\r\n]{1,500})", ics[begin:]) if begin >= 0 else None
+    return uid[1].strip() if uid else None
+
+
 def parse_ics(ics: str) -> dict | None:
     """Z pozvánky (iCalendar) vytáhne metodu, začátek v místním čase, počet účastníků a jestli
     jde o opakovanou schůzku. Pozvánka s nesmyslným datem se nebere."""
@@ -187,9 +195,7 @@ def parse_ics(ics: str) -> dict | None:
     except (ValueError, OverflowError):
         return None
     method = re.search(r"(?m)^METHOD:(\w+)", ics)
-    uid = re.search(r"(?m)^UID[^:\r\n]*:([^\r\n]{1,500})", event)
-    return {"method": method[1].upper() if method else "REQUEST", "start": when,
-            "uid": uid[1].strip() if uid else None,
+    return {"method": method[1].upper() if method else "REQUEST", "start": when, "uid": ics_uid(ics),
             "attendees": len(re.findall(r"(?m)^ATTENDEE", event)),
             "recurring": bool(re.search(r"(?m)^RRULE", event))}
 
@@ -207,7 +213,8 @@ def invite_of(msg, path: Path) -> dict | None:
         if not ics.strip():  # u .partial.emlx leží obsah vedle jako soubor
             ics = next((f.read_text("utf-8", "replace") for f in external_files(path)
                         if f.suffix.lower() == ".ics"), "")
-        info = parse_ics(ics) or {"method": "REQUEST", "start": None, "attendees": 0, "recurring": False, "uid": None}
+        info = parse_ics(ics) or {"method": "REQUEST", "start": None, "attendees": 0, "recurring": False,
+                                  "uid": ics_uid(ics)}  # zrušení nemusí mít DTSTART, UID ale ano
         info["method"] = str(part.get_param("method") or info["method"]).upper()
         return info
     return None

@@ -160,8 +160,8 @@ test("reply script quotes names and replies to all for own mail", () => {
 
 test("reply script checks the Message-ID, so a renumbered id cannot pick another mail", () => {
   const script = replyScript(draft({ id: 7, link: "message://%3Cabc%22x%40example.com%3E" }));
-  assert.match(script, /if message id of \(item 1 of found\) does not contain "abc\\"x@example.com" then error/);
-  assert.ok(script.indexOf("does not contain") < script.indexOf("reply (item 1"));
+  assert.match(script, /if mid is not "abc\\"x@example.com" and mid is not "<abc\\"x@example.com>" then error/);
+  assert.ok(script.indexOf("mid is not") < script.indexOf("reply (item 1"));
   assert.doesNotMatch(replyScript(draft({ link: null })), /message id of/);
 });
 
@@ -218,4 +218,5 @@ test("mail text inside Markdown cannot render as an image, a link or HTML", () =
   assert.equal(mdText("Invoice https://www.evil.example/login now"), "Invoice evil.example (link in the e-mail) now");
   assert.equal(mdText("see www.evil.com/x ok"), "see evil.com (link in the e-mail) ok");
   assert.equal(mdText("Write to info@www.example.com"), "Write to info@www.example.com");
+  assert.equal(mdText("see https://www.WWW.evil.com/x"), "see evil.com (link in the e-mail)");
 });

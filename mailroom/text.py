@@ -56,8 +56,7 @@ def plain(text) -> str:
 def _host(host: str) -> str:
     """Název serveru z odkazu tak, aby se sám nestal odkazem: bez „www.“, který Markdown
     (GFM i Obsidian) promění v klikací adresu."""
-    host = host.rstrip(".,;:")
-    return host[4:] if host.lower().startswith("www.") else host
+    return re.sub(r"(?i)^(?:www\.)+", "", host.rstrip(".,;:"))
 
 
 def quoted(text: str) -> str:

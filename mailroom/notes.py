@@ -37,6 +37,9 @@ def write_note(path: Path, text: str) -> None:
     symlink by jinak agenta s Full Disk Access přiměl přepsat soubor kdekoli jinde."""
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
     try:
+        umask = os.umask(0)
+        os.umask(umask)
+        os.fchmod(fd, 0o666 & ~umask)  # práva jako u běžně zapsaného souboru (sdílený vault), ne 0600
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(text.rstrip("\n") + "\n")
         os.replace(tmp, path)  # přejmenování symlink v cíli nenásleduje, nahradí ho

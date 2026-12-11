@@ -3,6 +3,7 @@ import contextlib
 import datetime as dt
 import io
 import json
+import os
 import re
 import stat
 import time
@@ -176,7 +177,7 @@ class PoisonPill(PipelineCase):
 
         def chat(cfg, system, user, schema=None):
             if "Subject: Loop" in user:
-                raise llm.Failed("Model neodpověděl včas.")
+                raise llm.Failed("Odpověď modelu byla useknutá.")
             return honest(cfg, system, user, schema)
 
         self.patch(llm, "chat", chat)
@@ -195,20 +196,19 @@ class ModelErrors(unittest.TestCase):
         with mock.patch.object(llm._direct, "open", side_effect=error):
             llm.chat(self.CFG, "s", "u")
 
-    def test_timeouts_and_server_errors_are_failures_of_the_batch(self):
+    def test_ollama_trouble_is_not_a_failure_of_the_batch(self):
         import socket
         import urllib.error
         for error in (TimeoutError("timed out"), socket.timeout("timed out"), urllib.error.URLError(TimeoutError()),
-                      urllib.error.HTTPError("u", 500, "boom", {}, io.BytesIO(b"runner crashed"))):
-            with self.assertRaises(llm.Failed, msg=repr(error)):
-                self.chat_failing_with(error)
-        for error in (urllib.error.URLError(ConnectionRefusedError()), ConnectionRefusedError(),
+                      urllib.error.HTTPError("u", 500, "boom", {}, io.BytesIO(b"model requires more system memory")),
+                      urllib.error.URLError(ConnectionRefusedError()), ConnectionRefusedError(),
                       urllib.error.HTTPError("u", 404, "missing", {}, io.BytesIO(b"model not found"))):
             with self.assertRaises(llm.Unavailable, msg=repr(error)):
                 self.chat_failing_with(error)
 
-    def test_reply_length_is_capped(self):
-        sent = {}
+    def test_reply_length_is_capped_and_a_cut_off_reply_fails_the_batch(self):
+        sent, replies = {}, [{"message": {"content": "{}"}}, {"message": {"content": "{\"a"}, "done_reason": "length"},
+                             "not json"]
 
         class Reply(io.BytesIO):
             def __enter__(self):
@@ -216,11 +216,15 @@ class ModelErrors(unittest.TestCase):
 
         def open_(req, timeout):
             sent.update(json.loads(req.data))
-            return Reply(json.dumps({"message": {"content": "{}"}}).encode())
+            reply = replies.pop(0)
+            return Reply((reply if isinstance(reply, str) else json.dumps(reply)).encode())
 
         with mock.patch.object(llm._direct, "open", open_):
             self.assertEqual(llm.chat(self.CFG, "s", "u"), "{}")
-        self.assertEqual(sent["options"]["num_predict"], llm.MAX_REPLY_TOKENS)
+            for _ in range(2):
+                with self.assertRaises(llm.Failed):
+                    llm.chat({**self.CFG, "num_ctx": 65536}, "s", "u")
+        self.assertEqual(sent["options"]["num_predict"], 16384)   # roste s kontextem
 
 
 class Identity(PipelineCase):
@@ -372,6 +376,12 @@ class AtRest(StoreCase):
         self.assertEqual(victim.read_text(), "keep")
         self.assertEqual(path.read_text(), "note\n")
         self.assertEqual(sorted(p.name for p in folder.iterdir() if not p.is_symlink()), [path.name])
+        umask = os.umask(0o022)
+        try:
+            notes.write_note(path, "again")
+        finally:
+            os.umask(umask)
+        self.assertEqual(self.mode(path), 0o644)                # jako běžný soubor, ať jde vault sdílet
 
     def test_health_names_a_model_that_is_not_on_this_mac(self):
         self.patch(llm, "models", lambda cfg, path: [])
