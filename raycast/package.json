@@ -1,0 +1,57 @@
+{
+  "$schema": "https://www.raycast.com/schemas/extension.json",
+  "name": "mailroom",
+  "title": "Mailroom",
+  "description": "Action items and upcoming dates from the local mail digest (Apple Mail → Ollama → SQLite).",
+  "icon": "icon.png",
+  "author": "jansmrcka",
+  "license": "MIT",
+  "platforms": [
+    "macOS"
+  ],
+  "categories": [
+    "Productivity"
+  ],
+  "commands": [
+    {
+      "name": "menu",
+      "title": "Mailroom Menu Bar",
+      "description": "Open mail action items in the menu bar.",
+      "mode": "menu-bar",
+      "interval": "5m"
+    },
+    {
+      "name": "actions",
+      "title": "Mail Actions",
+      "description": "Browse action items, upcoming dates and important mail.",
+      "mode": "view"
+    },
+    {
+      "name": "people",
+      "title": "Mail People",
+      "description": "Everyone you write with: their open tasks, replies you wait for, threads and meetings.",
+      "mode": "view"
+    },
+    {
+      "name": "status",
+      "title": "Mailroom Status",
+      "description": "Health of the mail pipeline; start or stop Ollama and the background agent.",
+      "mode": "view"
+    }
+  ],
+  "scripts": {
+    "build": "ray build -e dist",
+    "dev": "ray develop",
+    "lint": "ray lint",
+    "test": "node --import ./tests/setup.mjs --test tests/*.test.ts"
+  },
+  "dependencies": {
+    "@raycast/api": "^2.15.1",
+    "@raycast/utils": "^2.3.3"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "typescript": "^7.0.2"
+  }
+}

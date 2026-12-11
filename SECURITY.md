@@ -1,0 +1,137 @@
+# Security
+
+Mailroom reads your mail, hands it to a language model and keeps the results on disk. This page
+says what it protects, what it does not, and how to report a problem. Read it before you install.
+
+## Reporting a vulnerability
+
+Please do not open a public issue for a vulnerability. Use GitHub's private reporting on this
+repository (**Security → Report a vulnerability**). Describe the steps and the impact; a synthetic
+e-mail that reproduces the problem helps most. Never attach real mail, your database, your
+`config.json` or your `context.md`.
+
+This is a personal project maintained in spare time. Expect an answer within about a week.
+
+## Threat model in one paragraph
+
+Anyone can send you an e-mail, so every e-mail, attachment and calendar invitation is hostile
+input. That input is parsed by Mailroom, read by a language model, stored, and shown to you in
+Raycast and in Markdown notes. The sender wants to: make text leave your machine, make you act on
+something false (a task, a deadline, a draft), or stop Mailroom from working. Software already
+running under your macOS account is **not** something Mailroom defends against.
+
+## What is protected
+
+**Network**
+
+- The engine's only network code is HTTP to `ollama_url` (`mailroom/llm.py`). The connection goes
+  there directly: system and environment HTTP proxies are bypassed and redirects are refused.
+- `ollama_url` must be `http(s)://`. If it does not point at this Mac, the status view and the
+  menu bar show a problem naming the host your mail is sent to.
+- No telemetry. The Raycast extension makes no network calls.
+
+**Mail and Calendar**
+
+- Mail's index, the Accounts database and the Calendar database are opened read-only. Nothing is
+  written into `~/Library/Mail`.
+- The engine never sends mail. A draft is pasted into a reply window that you send yourself.
+
+**Rendering**
+
+- Text from mail and from the model is escaped before it is shown as Markdown, in the notes and in
+  the Catch Me Up view, so it cannot render as an image (which would be fetched from a foreign
+  address), a link or HTML. Links in model output are replaced by the host name and "(link in the
+  e-mail)".
+- Mail links are percent-encoded `message://` URLs.
+
+**Commands**
+
+- No shell is used: every subprocess gets an argument list and an absolute path for system tools.
+  AppleScript strings are escaped and SQL is parameterised.
+- Values that come from a deep link or from a mail header are passed to the engine after `--`, are
+  checked for their shape, and cannot become switches such as `--uninstall`.
+
+**Hostile mail**
+
+- Body and attachment text reach the model quoted line by line. Header fields (subject, names,
+  attachment names) are collapsed to one line and cannot open another `### EMAIL` block.
+- Fixed rules in `mailroom/ingest.py` override the model:
+  - an item must reference a received mail of the current batch;
+  - bulk mail and invitations never become tasks, and sent mail yields no items;
+  - a mail detected as posing as instructions yields no task and no date;
+  - an item that names a long number, an e-mail address or a link that is not in the mail it
+    claims to come from is replaced by "Read this e-mail yourself …".
+- A message is identified by its Message-ID **and** its received time and sender, so a mail that
+  copies another mail's Message-ID neither takes over that mail's task nor hides itself.
+- A batch that keeps failing is retried mail by mail and finally stored unsorted, so one e-mail
+  cannot stop the processing of the rest. Text is cut and parsed with linear-time patterns before
+  it is processed.
+- Attachments: at most 3 per mail and 20 MB each, written under fixed names into a private
+  temporary directory. Archive members are capped at 30 MB and never extracted to disk. External
+  readers (`textutil`, PDFKit) time out after 30 s; `textutil` is told the format and not to load
+  remote resources.
+
+**Files**
+
+- The state directory, the database, backups, `config.json` and `context.md` are created for the
+  owner only (0700 / 0600), and looser permissions on existing files are tightened.
+
+## What is not protected
+
+**Prompt injection is reduced, not solved.** A crafted e-mail can still:
+
+- create a task, raise or lower a priority, or get itself filed as FYI;
+- shape a thread summary or a draft reply, including what a draft says about earlier messages;
+- plant text in the stored thread state, which later prompts reuse.
+
+Detection of "this mail poses as instructions" is a narrow pattern list for English and Czech and
+is easy to evade. The grounding check covers only long numbers, addresses and links. **Read the
+e-mail before you act on a task, and read every draft before you send it.** The "caution" on a
+draft is a heuristic and misses many forms of account numbers, phone numbers and addresses.
+
+**Software running as you.** Any process under your account can, without Full Disk Access of its
+own:
+
+- edit the code that the agent runs with Full Disk Access every minute;
+- edit `config.json` (for example `ollama_url`, `folders`, `output_dir`);
+- read `mail.db`, which is a plaintext copy of mail outside macOS's protection of `~/Library/Mail`;
+- queue jobs in the database, replace the `~/.config/mailroom/mailroom.py` link, or replace
+  `terminal-notifier`, which the agent executes if it is installed.
+
+Full Disk Access is granted to a Python interpreter, so everything that interpreter runs has it.
+Running Mailroom from a checkout you do not trust (a pull request, for instance) gives that code
+access to your mail, and the Raycast extension keeps calling the checkout that ran last.
+
+**Data at rest.** Nothing is encrypted. `body_retention_days` removes message bodies, but:
+
+- bodies of mails with an open task are kept until the task is closed;
+- mails you judged in the UI (Done / Not a Task) are kept as evaluation samples with no expiry;
+- backups hold pruned bodies for another `backup_keep` days;
+- subjects, senders, all From/To/Cc addresses, item texts, thread summaries and the notes in your
+  vault are never deleted;
+- copies also exist in Raycast's cache, in notifications, on the clipboard, and in the reply draft
+  that Mail saves to the server.
+
+If `output_dir` is in a synced vault, the notes sync with it.
+
+**Other limits**
+
+- The model reads text you do not see in Mail: the text/plain alternative of an HTML mail, hidden
+  HTML text and attachments. Text after a forged "On … wrote:" line is cut as quoted history.
+- The check "did they answer my question" asks the model. No DKIM or SPF result is used, so a
+  message with a forged sender inside the thread could end a wait.
+- A reply draft is pasted into whichever window is frontmost about a second after Mail opens the
+  reply.
+- PDF attachments are parsed by PDFKit and Word/RTF/ODT by `textutil`, without a sandbox.
+- Mailroom reads Mail's private on-disk format, which requires Full Disk Access. Replacing this
+  with a proper mail connector is the most wanted contribution (see the issues).
+
+## Hardening you can do
+
+- Keep `ollama_url` on `localhost`.
+- Give Full Disk Access to a Python interpreter you use for nothing else.
+- Keep the clone in a directory only you can write to, and update it only from sources you trust.
+- Lower `body_retention_days` and `backup_keep`, or set `attachment_chars` to `0` to keep
+  attachments away from the model.
+- Use FileVault. Do not put `output_dir` into a vault that syncs to a service you do not trust
+  with your mail.

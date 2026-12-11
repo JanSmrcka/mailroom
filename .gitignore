@@ -1,0 +1,43 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+
+# Node / Raycast extension
+node_modules
+raycast/dist/
+raycast/raycast-env.d.ts
+*.tsbuildinfo
+
+# Local state must never be committed: Mailroom keeps it in ~/.config/mailroom,
+# these patterns are a safety net in case someone points it into the repo.
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite*
+backups/
+config.json
+context.md
+*.emlx
+*.log
+.env
+.env.*
+
+# Generated notes
+*Mail summary.md
+*Mail review.md
+
+# OS / editors / tooling
+.DS_Store
+.idea/
+.vscode/
+.worktrees/
+.claude/
+
+# Leftovers of interrupted writes and the pre-database state file
+*.tmp
+state.json
