@@ -10,11 +10,11 @@ from mailroom import meetings
 class Meetings(StoreCase):
     def test_meeting_prep(self):
         self.save([mail(1, sender="Ext Jan Sokol", address="jan@x"), mail(2, conversation=2, sender="Eva", address="eva@x"),
-                   mail(3, conversation=3, sent=True, to="Jiří Šimek <jiri@x>")],
+                   mail(3, conversation=3, sent=True, to="Jiří Veselý <jiri@x>")],
                   action_items=[action(1, "Answer Jan"), action(2, "Answer Eva")],
-                  waiting_for=[{"email": 3, "who": "Jiří Šimek", "what": "Approve"}])
+                  waiting_for=[{"email": 3, "who": "Jiří Veselý", "what": "Approve"}])
         people = [{"name": "Jan Sokol", "email": "other@x"}, {"name": "", "email": "eva@x"},
-                  {"name": "Jiri Simek", "email": ""}]
+                  {"name": "Jiri Vesely", "email": ""}]
         self.assertEqual(meetings.related_items(self.db, people), {"actions": [1, 2], "waiting": [1]})
         self.assertEqual(meetings.related_items(self.db, [{"name": "Petr Novak", "email": "petr@x"}]),
                          {"actions": [], "waiting": []})

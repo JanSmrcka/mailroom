@@ -30,7 +30,7 @@ class Waiting(StoreCase):
         asked = mail(5, conversation=9, sent=True)
         waiting_for = [{"email": 1, "who": "Bob Brown", "what": "Confirm the date"},
                        {"email": 1, "who": "Carol White", "what": "Approve the plan"},
-                       {"email": 1, "who": "The SAP team", "what": "not a recipient"}]
+                       {"email": 1, "who": "The vendor team", "what": "not a recipient"}]
         self.save([asked], waiting_for=waiting_for)
         self.save([asked], waiting_for=waiting_for)          # znovu shrnuto: nezdvojí se
         self.thread.append(asked)

@@ -13,27 +13,27 @@ def P(*names):
 class People(unittest.TestCase):
     def test_same_person_needs_the_whole_name(self):
         self.assertTrue(people.same_person("Ext Jan Sokol", "Sokol, Jan"))
-        self.assertTrue(people.same_person("Jiří Šimek", "Jiri Simek"))
+        self.assertTrue(people.same_person("Jiří Veselý", "Jiri Vesely"))
         self.assertTrue(people.same_person("Jan Hus", "Hus Jan, Mgr."))
         for a, b in (("Ext Jan Sokol", "Jan Novak"), ("Petr Fiala", "Petr Wagner"), ("Tomáš Kovář", "Tomáš Marek"),
                      ("Martin Svoboda", "Martina Svobodová"), ("Honza", "Jan Novák")):
             self.assertFalse(people.same_person(a, b), (a, b))
 
     def test_nicknames_resolve_to_recipients(self):
-        to, cc = P("Ext Jan Sokol", "Jiří Šimek"), P("Pavel Kolar", "Jan Novak")
+        to, cc = P("Ext Jan Sokol", "Jiří Veselý"), P("Pavel Kolar", "Jan Novak")
 
         def r(who, tiers):
             found = people.resolve(who, tiers)
             return found and found[0]
 
         self.assertEqual(r("Honzo", [to, cc]), "Ext Jan Sokol")        # addressee beats the Jan in Cc
-        self.assertEqual(r("Jirko", [to, cc]), "Jiří Šimek")
+        self.assertEqual(r("Jirko", [to, cc]), "Jiří Veselý")
         self.assertEqual(r("Pavle", [to, cc]), "Pavel Kolar")           # only in Cc
         self.assertEqual(r("Jan Novak", [to, cc]), "Jan Novak")          # full name is exact
         self.assertEqual(r("Honza", [[], cc, P("Jan Maly")]), "Jan Novak")
         self.assertEqual(r("Vašek", [to, cc, P("Václav Beran")]), "Václav Beran")   # only a thread participant
         self.assertEqual(people.resolve("Honza", [to + P("Jan Novak"), cc]), ("Honza", ""))   # two Jans: undecidable
-        self.assertIsNone(r("The SAP team", [to, cc]))
+        self.assertIsNone(r("The vendor team", [to, cc]))
 
     def test_addressee_wins_whatever_the_shape_of_the_name(self):
         cases = [("Honzo", ["Novák, Jan"], ["Jan Sokol"], "Novák, Jan"),

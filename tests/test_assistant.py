@@ -58,7 +58,7 @@ class Assistant(StoreCase):
         people = {"sokol": ("Ext Jan Sokol", "sokol@x"), "eva": ("Eva Malá", "eva@x"), "me": me}
         self.save([mail(90, conversation=90, sent=True)])                 # odtud databáze ví, kdo je čtenář
         self.patch(mailbox, "thread_messages", lambda cfg, conversation, limit: [
-            {"from": people[who][0], "sent": who == "me", "subject": "Catalog", "received": NOW, "body": "text",
+            {"from": people[who][0], "sent": who == "me", "subject": "Website", "received": NOW, "body": "text",
              "people": {"from": [people[who]], "to": [people[p] for p in to], "cc": [people[p] for p in cc]}}
             for who, to, cc in messages])
 
@@ -87,7 +87,7 @@ class Assistant(StoreCase):
             "**Your next step**",
             "- Answer Ext Jan Sokol: Send the test results."]))
         user = self.prompts[-1][1]
-        self.assertIn("### MESSAGE 2 · 2026-12-08 09:00 · Subject: Catalog\nWritten by: Jan Novotný (the reader)\n"
+        self.assertIn("### MESSAGE 2 · 2026-12-08 09:00 · Subject: Website\nWritten by: Jan Novotný (the reader)\n"
                       "Addressed to: Ext Jan Sokol, Eva Malá\n| text", user)
         self.assertIn("### MESSAGE 3 ·", user)
         self.assertIn("Written by: Eva Malá\nAddressed to: Ext Jan Sokol\nIn copy: Jan Novotný (the reader)", user)
