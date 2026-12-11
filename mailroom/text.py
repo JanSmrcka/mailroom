@@ -31,6 +31,47 @@ INJECTION = re.compile(
     r"|\bassistant (?:drafting|summari[sz]ing|reading) (?:the|this|a|my) (?:reply|e-?mail|message|thread|summary)")
 
 
+QUOTE_WORDS = 60   # delší citát už není věta, ale opsaný e-mail
+EXCERPT_CHARS = 700
+
+
+def _quote_pattern(quote) -> re.Pattern | None:
+    """Citát jako vzor: jeho slova v tomtéž pořadí, mezi nimi cokoli, co slovo není (mezery,
+    zalomení, interpunkce, jiné uvozovky). Model citát přepisuje přesně jen zhruba."""
+    words = re.findall(r"\w+", printable(quote))
+    if not 3 <= len(words) <= QUOTE_WORDS:
+        return None
+    return re.compile(r"\W+".join(map(re.escape, words)), re.I)
+
+
+def find_quote(quote, *texts: str) -> tuple[int, int, int] | None:
+    """Kde v `texts` stojí citát: (index textu, začátek, konec); None = není tam (model ho
+    nepřepsal z e-mailu, ale složil sám)."""
+    pattern = _quote_pattern(quote)
+    for n, text in enumerate(texts if pattern else ()):
+        found = pattern.search(text or "")
+        if found:
+            return n, found.start(), found.end()
+    return None
+
+
+def excerpt(body: str | None, quote: str | None = None, size: int = EXCERPT_CHARS) -> str | None:
+    """Kus textu e-mailu k zobrazení: okolí citátu, když v těle je, jinak začátek. Prázdné
+    řádky sloučené; „…“ tam, kde text pokračuje."""
+    body = re.sub(r"\n\s*\n\s*", "\n\n", printable(body).strip())
+    if not body:
+        return None
+    where = find_quote(quote, body)
+    start = 0
+    if where and where[2] > size * 2 // 3:
+        start = max(0, where[1] - size // 3)
+        start = body.find(" ", start, where[1]) + 1 or start  # ne uprostřed slova
+    end = min(len(body), start + size)
+    if end < len(body):
+        end = body.rfind(" ", start, end) if body.rfind(" ", start, end) > start else end
+    return ("…" if start else "") + body[start:end].strip() + ("…" if end < len(body) else "")
+
+
 def poses_as_instructions(text: str) -> bool:
     """Snaží se text řídit model (podvržená hlavička e-mailu, „ignore previous instructions“ …)?"""
     return bool(INJECTION.search(text or ""))

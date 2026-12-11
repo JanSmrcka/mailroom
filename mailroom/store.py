@@ -80,7 +80,8 @@ CREATE TABLE IF NOT EXISTS items (
     created_at TEXT,                   -- kdy položka vznikla (run_id se při novém shrnutí zprávy mění)
     kept_at TEXT,                      -- kdy uživatel řekl „ještě to platí“ / vrátil ji / vrátila se z odkladu
     undo TEXT,                         -- stav před poslední změnou uživatelem (JSON), pro vzetí zpět
-    uid TEXT);                         -- UID schůzky z pozvánky (invite): zrušit ji smí jen zrušení s týmž UID
+    uid TEXT,                          -- UID schůzky z pozvánky (invite): zrušit ji smí jen zrušení s týmž UID
+    quote TEXT);                       -- věta e-mailu, ze které úkol je – ověřená, že v e-mailu opravdu stojí
 """
 # indexy pro pohled po lidech a přípravu schůzky (zprávy se nemažou, tabulky rostou)
 INDEXES = """
@@ -96,7 +97,7 @@ ADDED_COLUMNS = (("items", "priority"), ("items", "closed_by"), ("items", "origi
                  ("messages", "address"), ("threads", "brief"), ("threads", "brief_at"),
                  ("waiting", "person_id"), ("seen", "link"), ("seen", "sent"), ("items", "asked_at"), ("items", "created_at"),
                  ("waiting", "replied_at"), ("waiting", "judged_at"), ("waiting", "nudged_at"),
-                 ("items", "kept_at"), ("items", "undo"), ("items", "uid"))
+                 ("items", "kept_at"), ("items", "undo"), ("items", "uid"), ("items", "quote"))
 COLUMN_TYPES = {"person_id": "INTEGER REFERENCES people(id)", "sent": "INTEGER"}  # ostatní jsou TEXT
 
 # podoba uložených shrnutí vláken; změna čísla je při otevření databáze zahodí

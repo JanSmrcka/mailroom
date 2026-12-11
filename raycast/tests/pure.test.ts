@@ -3,10 +3,10 @@ import { test } from "node:test";
 import {
   NO_MESSAGE, ago, days, draftHud, engineError, isReplied, isTask, keywords, menuBadge, oneLine, overdue,
   messageId, personName, personOf, pollUntil, problemsOf, qualityLine, replyScript, ruleText, runFinished, short, splitReplied,
-  mdPlain, mdText, threads, until,
+  mdPlain, mdText, threads, until, itemMarkdown, byThread, threadSiblings, digestLine,
 } from "../src/pure.ts";
 import type { Draft, Item, Waiting } from "../src/pure.ts";
-import { NOW, at, item } from "./fixtures.ts";
+import { NOW, at, item, promise, waiting } from "./fixtures.ts";
 
 test("relative times", () => {
   assert.equal(ago(null, NOW), "never");
@@ -219,4 +219,49 @@ test("mail text inside Markdown cannot render as an image, a link or HTML", () =
   assert.equal(mdText("see www.evil.com/x ok"), "see evil.com (link in the e-mail) ok");
   assert.equal(mdText("Write to info@www.example.com"), "Write to info@www.example.com");
   assert.equal(mdText("see https://www.WWW.evil.com/x"), "see evil.com (link in the e-mail)");
+});
+
+test("detail pane: whole task, the mail's sentence, thread state and excerpt – all inert Markdown", () => {
+  const md = itemMarkdown(item({
+    text: "Send ![x](https://evil.example/p.png)", quote: "Please send it\n# now", thread_state: "Waiting on <b>you</b>",
+    excerpt: "Hi,\n\nsee https://evil.example/a\n> old",
+  }));
+  assert.ok(!/!\[|\]\(|<b>|https?:/.test(md.replace(/\\[!\[\]<>]/g, "")), md);
+  assert.match(md, /^## Send /);
+  assert.match(md, /\*\*The mail says\*\*\n\n> Please send it\n> \\# now/);
+  assert.match(md, /\*\*From the mail\*\*\n\n> Hi,\n>\n> see evil\.example \(link in the e-mail\)\n> \\> old$/);
+  assert.equal(itemMarkdown(item({ text: "Deploy" })), "## Deploy");
+});
+
+test("rows of one thread together, in the order the thread first appears; named once", () => {
+  const a = item({ id: 1, conversation: 7 }), b = item({ id: 2, conversation: 8 }), c = item({ id: 3, conversation: 7 });
+  const loose1 = item({ id: 4, conversation: null, subject: null, link: null });
+  const loose2 = item({ id: 5, conversation: null, subject: null, link: null });
+  assert.deepEqual(byThread([a, b, c, loose1, loose2]).map(({ item, first }) => `${item.id}${first ? "*" : ""}`),
+    ["1*", "3", "2*", "4*", "5*"]);
+});
+
+test("thread siblings: other open tasks and promises of the thread, not snoozed, not itself", () => {
+  const me = item({ id: 1, conversation: 7 });
+  const state = {
+    actions: [me, item({ id: 2, conversation: 7, replied_at: at(-5) }), item({ id: 3, conversation: 7, snoozed_until: "thread" }),
+      item({ id: 4, conversation: 8 })],
+    promises: [promise({ id: 9, conversation: 7 })],
+  };
+  assert.deepEqual(threadSiblings(me, state).map((i) => i.id), [2, 9]);
+  assert.deepEqual(threadSiblings(item({ id: 1, conversation: null }), state), []);
+  assert.deepEqual(threadSiblings(item({ id: 1, conversation: 7, status: "done" }), state), []);
+  assert.deepEqual(threadSiblings(item({ id: 1, conversation: 7, kind: "important" }), state), []);
+  assert.deepEqual(threadSiblings(me, undefined), []);
+});
+
+test("menu digest: what is new today and what waits, zeros left out", () => {
+  const today = "2026-12-08";
+  const state = {
+    actions: [item({ id: 1, created: at(-30) }), item({ id: 2, created: at(-3000) }), item({ id: 3, replied_at: at(-5) })],
+    promises: [promise()], invites: [], waiting: [waiting({ late: true }), waiting({ late: false })],
+  };
+  assert.equal(digestLine(state, today), "1 new today · 2 to do · 1 replied · 1 promise · 1 late reply");
+  assert.equal(digestLine({ actions: [], promises: [], invites: [], waiting: [] }, today), "Nothing open");
+  assert.equal(digestLine(undefined, today), null);
 });

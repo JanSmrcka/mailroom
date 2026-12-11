@@ -9,6 +9,7 @@ import {
   ago,
   checkMailAndWait,
   days,
+  digestLine,
   isReplied,
   isStale,
   itemIcon,
@@ -49,6 +50,7 @@ export default function Command() {
   const lateNote = badge.late ? ` · ${badge.late} late repl${badge.late > 1 ? "ies" : "y"}` : "";
   // nejbližší schůzka (do 3 hodin, ještě nezačala), ke které s účastníky něco visí
   const meeting = nextMeeting(data?.meetings);
+  const digest = digestLine(data);
 
   /**
    * A change of state; the menu reloads after it. Success shows in the menu itself (and can be
@@ -123,7 +125,7 @@ export default function Command() {
       tooltip={
         problems.length
           ? `Mailroom: ${oneLine(problems[0])}`
-          : `Mailroom · checked ${ago(lastRun)}${lateNote}`
+          : `Mailroom · ${digest ?? `checked ${ago(lastRun)}${lateNote}`}`
       }
       isLoading={isLoading || checking}
     >
@@ -138,6 +140,11 @@ export default function Command() {
               onAction={() => show("status")}
             />
           ))}
+        </MenuBarExtra.Section>
+      )}
+      {digest && (
+        <MenuBarExtra.Section>
+          <MenuBarExtra.Item title={digest} icon={Icon.BarChart} onAction={() => show("actions")} />
         </MenuBarExtra.Section>
       )}
       {meeting && (

@@ -31,6 +31,14 @@ const change = (run: Run, title: string, id: number, command: Parameters<typeof 
 export const markDone = (run: Run, item: Item) =>
   change(run, item.kind === "invite" ? "Marked responded" : "Done", item.id, COMMAND.close, "Open again");
 
+/** Closes the item and the other open ones of its thread; Undo opens them all again. */
+export const markAllDone = (run: Run, items: Item[]) => {
+  const each = (command: Parameters<typeof setStatus>[1]) => async () => {
+    for (const i of items) await setStatus(i.id, command);
+  };
+  return run(`${items.length} done`, each(COMMAND.close), { title: "Open again", job: each("undo") });
+};
+
 export const dismiss = (run: Run, item: Item) => change(run, "Dismissed", item.id, COMMAND.dismiss, "Open again");
 
 /** Opens a closed task, invitation or promise again. */

@@ -11,7 +11,7 @@ import {
   showToast,
   useNavigation,
 } from "@raycast/api";
-import { ReactElement } from "react";
+import { ReactElement, createContext, useContext } from "react";
 import { KEYS, KeyName, SHARED_KEYS } from "./keys";
 import { noteUrl } from "./lib";
 import { Mail } from "./mail";
@@ -51,10 +51,25 @@ export const showStatus = () =>
     showToast({ style: Toast.Style.Failure, title: "Could not open Status", message: (e as Error).message }),
   );
 
+/**
+ * Is the detail pane shown (the whole task, its sentence of the mail, a piece of the mail)? Only
+ * a list that offers the pane sets `toggle`; elsewhere rows stay as they are.
+ */
+export const Details = createContext<{ shown: boolean; toggle?: () => void }>({ shown: false });
+
 /** Actions every row ends with. */
 export function SharedActions({ mail }: { mail: Mail }) {
+  const details = useContext(Details);
   return (
     <ActionPanel.Section title="Mailroom">
+      {details.toggle && (
+        <Action
+          title={details.shown ? "Hide Details" : "Show Details"}
+          icon={Icon.Sidebar}
+          shortcut={SHARED_KEYS.detail}
+          onAction={details.toggle}
+        />
+      )}
       {mail.data?.note && (
         <Action.OpenInBrowser title="Open Note in Obsidian" icon={Icon.Document} url={noteUrl(mail.data.note)} />
       )}

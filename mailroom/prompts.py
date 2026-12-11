@@ -23,6 +23,8 @@ Sort every e-mail into exactly one of these lists and reference it by its EMAIL 
   "due" = the deadline as YYYY-MM-DD when the e-mail states one – also in words ("by Friday",
   "tomorrow", "do konce týdne": work the date out from the day the e-mail was received) –
   otherwise "". Never guess a deadline the e-mail does not give.
+  "quote" = the sentence of the e-mail that asks for it, copied word for word (at most 40 words);
+  "" when no single sentence does.
 - important: worth knowing, no action needed from the reader – including tasks assigned to
   other people. One sentence in "note".
 - fyi: newsletters, automatic notifications, confirmations, CC threads. A few words in "note".
@@ -130,7 +132,7 @@ SCHEMA = {
     "type": "object",
     "required": ["action_items", "important", "fyi", "dates", "threads", "waiting_for", "promises"],
     "properties": {
-        "action_items": _items(task=_STR, due=_STR, priority=_PRIO),
+        "action_items": _items(task=_STR, due=_STR, priority=_PRIO, quote=_STR),
         "important": _items(note=_STR, priority=_PRIO),
         "fyi": _items(note=_STR),
         "dates": _items(date=_STR, what=_STR),

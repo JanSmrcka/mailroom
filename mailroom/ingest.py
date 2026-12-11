@@ -13,7 +13,7 @@ import sqlite3
 
 from . import people, tracking
 from .store import CLOSABLE, RUN_DAY, marks
-from .text import clean, has_passed, plain, poses_as_instructions, thread_title
+from .text import QUOTE_WORDS, clean, find_quote, has_passed, plain, poses_as_instructions, thread_title
 
 DAY = re.compile(r"\d{4}-\d\d-\d\d")
 # jen výslovný termín – běžná slova („hosted by“, „od 10 do 12“) z data termín úkolu nedělají
@@ -36,6 +36,17 @@ def grounded(text, msg: dict) -> bool:
                                   msg.get("cc") or "", msg.get("body") or ""]
                                  + [f"{name}\n{body}" for name, body in msg.get("attachment_texts", [])]))
     return all(found[0].rstrip(".,;:") in source for found in EXACT.finditer(squeezed(str(text or ""))))
+
+
+def evidence(quote, msg: dict) -> str | None:
+    """Citát, kterým model úkol dokládá – jen když v e-mailu (nebo jeho příloze) opravdu stojí;
+    uloží se tak, jak stojí v e-mailu, ne jak ho model přepsal."""
+    texts = [msg.get("body") or ""] + [body for _, body in msg.get("attachment_texts", [])]
+    where = find_quote(quote, *texts)
+    if not where:
+        return None
+    n, start, end = where
+    return plain(texts[n][start:end])[:QUOTE_WORDS * 12] or None
 
 
 def save_run(db: sqlite3.Connection, cfg: dict, summary: dict, batch: list[dict],
@@ -76,12 +87,13 @@ class _Run:
         valid = isinstance(number, int) and 1 <= number <= len(self.batch)
         return self.batch[number - 1] if valid else None
 
-    def _insert(self, kind: str, message_id, text: str, due=None, priority=None) -> None:
+    def _insert(self, kind: str, message_id, text: str, due=None, priority=None, quote=None) -> None:
         if kind == "action":
             self.acted.add(message_id)
         self.created.append(self.db.execute(
-            "INSERT INTO items (run_id, message_id, kind, text, due, priority, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (self.run_id, message_id, kind, text, due, priority, self.now.isoformat())).lastrowid)
+            "INSERT INTO items (run_id, message_id, kind, text, due, priority, created_at, quote) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (self.run_id, message_id, kind, text, due, priority, self.now.isoformat(), quote)).lastrowid)
 
     # ---- kroky běhu, v pořadí volání ze save_run
 
@@ -233,8 +245,8 @@ class _Run:
                 priority = "high"
             if msg.get("suspect"):
                 priority = "normal"  # naléhavost si takový e-mail přisuzuje sám
-        if text:
-            self._insert(kind, msg["id"], text, due, priority)
+        if text:  # citát jen od úkolu, který model napsal sám (ne od náhradního textu výše)
+            self._insert(kind, msg["id"], text, due, priority, evidence(item.get("quote"), msg) if item else None)
 
     def _tracked(self, msg: dict, text: str) -> bool:
         """Je ve vlákně už otevřený úkol téhož znění?"""

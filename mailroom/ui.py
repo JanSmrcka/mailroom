@@ -9,11 +9,11 @@ import sqlite3
 
 from . import feedback, jobs, meetings, notes, services
 from .store import BY_PRIORITY, CLOSABLE, RUN_DAY, opened
-from .text import thread_title
+from .text import excerpt, thread_title
 
 ITEM_SQL = ("SELECT i.id, i.kind, i.text, i.due, COALESCE(i.priority, 'normal') AS priority, i.status, "
             f"i.status_at, i.closed_by, i.origin, i.replied_at, i.snoozed_until, i.kept_at, COALESCE(i.created_at, r.at) AS created, {RUN_DAY} AS day, m.sender, m.address, m.subject, "
-            "m.link, m.received, m.conversation, m.sent, t.state AS thread_state, "
+            "m.link, m.received, m.conversation, m.sent, t.state AS thread_state, i.quote, m.body, "
             # tasked = e-mail už úkol má (z poznámky pak úkol udělat nejde)
             "EXISTS (SELECT 1 FROM items a WHERE a.kind = 'action' AND a.message_id = i.message_id) AS tasked "
             "FROM items i JOIN runs r ON r.id = i.run_id LEFT JOIN messages m ON m.id = i.message_id "
@@ -69,6 +69,7 @@ def _items(db: sqlite3.Connection, where: str, *args) -> list[dict]:
     rows = [dict(r) for r in db.execute(ITEM_SQL + where, args)]
     for r in rows:
         r["thread"] = thread_title(r["subject"])
+        r["excerpt"] = excerpt(r.pop("body"), r["quote"])  # celé tělo by UI jen zbytečně neslo
     return rows
 
 
