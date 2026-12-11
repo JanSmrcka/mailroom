@@ -3,7 +3,7 @@ import { test } from "node:test";
 import {
   NO_MESSAGE, ago, days, draftHud, engineError, isReplied, isTask, keywords, menuBadge, oneLine, overdue,
   messageId, personName, personOf, pollUntil, problemsOf, qualityLine, replyScript, ruleText, runFinished, short, splitReplied,
-  mdPlain, mdText, threads, until, itemMarkdown, byThread, threadSiblings, digestLine,
+  mdPlain, mdText, threads, until, itemMarkdown, mdQuote, byThread, threadSiblings, digestLine,
 } from "../src/pure.ts";
 import type { Draft, Item, Waiting } from "../src/pure.ts";
 import { NOW, at, item, promise, waiting } from "./fixtures.ts";
@@ -231,6 +231,8 @@ test("detail pane: whole task, the mail's sentence, thread state and excerpt –
   assert.match(md, /\*\*The mail says\*\*\n\n> Please send it\n> \\# now/);
   assert.match(md, /\*\*From the mail\*\*\n\n> Hi,\n>\n> see evil\.example \(link in the e-mail\)\n> \\> old$/);
   assert.equal(itemMarkdown(item({ text: "Deploy" })), "## Deploy");
+  // lines of the mail stay text: no list, rule or setext heading inside the quote
+  assert.equal(mdQuote("- a\n+ b\n1. c\n2) d\n---\n==="), "> \\- a\n> \\+ b\n> 1\\. c\n> 2\\) d\n> \\---\n> \\===");
 });
 
 test("rows of one thread together, in the order the thread first appears; named once", () => {

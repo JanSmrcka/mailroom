@@ -2,7 +2,7 @@
 import unittest
 
 from helpers import StoreCase, action, mail
-from mailroom import services, ui
+from mailroom import cli, services, ui
 from mailroom.text import excerpt, find_quote
 
 BODY = ("Hi Bob,\n\nthanks for the update.\n\n\n\nCould you please send the signed contract\nto Petr by Friday?\n\n"
@@ -48,10 +48,37 @@ class Quote(StoreCase):
         self.assertIn("thanks for the update.\n\nCould you", a["excerpt"])
 
 
+class ManyAtOnce(StoreCase):
+    def test_done_and_undo_for_a_whole_thread(self):
+        self.save([mail(1), mail(2, minutes=1, subject="Re: Deploy")],
+                  action_items=[action(1, "Deploy"), action(2, "Tag the release")])
+        ui.set_status(self.cfg, 2, "done")                       # už hotový: jeho undo se nepřepíše
+        cli._command(self.cfg, "done", ["1", "2"])
+        self.assertEqual(self.items("status"), [("done",), ("done",)])
+        cli._command(self.cfg, "undo", ["1", "2"])
+        self.assertEqual(self.items("status"), [("open",), ("open",)])
+
+    def test_nothing_changes_when_one_is_missing(self):
+        self.save([mail(1)], action_items=[action(1)])
+        with self.assertRaises(SystemExit):
+            cli._command(self.cfg, "done", ["1", "99"])
+        self.assertEqual(self.items("status"), [("open",)])
+
+
 class Excerpt(unittest.TestCase):
     def test_short_quotes_and_long_ones_are_not_quotes(self):
         self.assertIsNone(find_quote("send it", "send it"))
         self.assertIsNone(find_quote(" ".join(["word"] * 61), " ".join(["word"] * 61)))
+
+    def test_quote_is_whole_words_not_part_of_one(self):
+        self.assertIsNone(find_quote("approve the invoice", "I disapprove the invoice"))
+        self.assertIsNone(find_quote("pay the invoice", "Do not repay the invoices"))
+        self.assertEqual(find_quote("approve the invoice", "I approve the invoice."), (0, 2, 21))
+
+    def test_long_quote_is_shown_whole(self):
+        quote = " ".join(f"q{i}" for i in range(55))
+        body = "x " * 600 + quote + " tail" * 300
+        self.assertIn(quote, excerpt(body, quote, size=300 if len(quote) < 300 else len(quote) + 10))
 
     def test_quote_matches_across_lines_case_and_punctuation(self):
         self.assertEqual(find_quote("SEND the “signed” contract", "a\nsend the \"signed\"\ncontract."), (0, 2, 28))

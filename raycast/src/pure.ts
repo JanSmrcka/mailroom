@@ -335,7 +335,8 @@ export const personOf = (item: Pick<Item, "address" | "sent">) => (item.address 
 export const mdQuote = (text: string) =>
   text
     .split("\n")
-    .map((line) => `> ${mdText(line)}`.trimEnd())
+    // a line of the mail must not become a list, a rule or a heading inside the quote
+    .map((line) => `> ${mdText(line).replace(/^[-+=]/, "\\$&").replace(/^(\d+)([.)])/, "$1\\$2")}`.trimEnd())
     .join("\n");
 
 /**

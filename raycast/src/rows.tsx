@@ -31,7 +31,7 @@ import { Mail } from "./mail";
 import { ActionList, Details, RowActions, showStatus } from "./panel";
 
 /** A detail pane of plain text (every part made inert with mdText), for rows that are not items. */
-function textDetail(...lines: (string | null | undefined)[]) {
+export function textDetail(...lines: (string | null | undefined)[]) {
   return <List.Item.Detail markdown={lines.flatMap((l) => (l ? [mdText(l)] : [])).join("\n\n")} />;
 }
 

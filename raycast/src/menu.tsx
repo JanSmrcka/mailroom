@@ -33,9 +33,7 @@ const UNDO_MS = 30 * 60000;
 
 /** Opens a command; `context` tells the list what to show (the preparation for a meeting). */
 const show = (name: "actions" | "status", context?: Launch) =>
-  launchCommand({ name, type: LaunchType.UserInitiated, context }).catch((e) =>
-    failed("Could not open Mailroom", e),
-  );
+  launchCommand({ name, type: LaunchType.UserInitiated, context }).catch((e) => failed("Could not open Mailroom", e));
 
 export default function Command() {
   const { data, isLoading, error, mutate } = useCachedPromise(load);
@@ -125,7 +123,7 @@ export default function Command() {
       tooltip={
         problems.length
           ? `Mailroom: ${oneLine(problems[0])}`
-          : `Mailroom · ${digest ?? `checked ${ago(lastRun)}${lateNote}`}`
+          : `Mailroom · ${digest ? `${digest} · ` : ""}checked ${ago(lastRun)}${lateNote}`
       }
       isLoading={isLoading || checking}
     >

@@ -94,6 +94,25 @@ def set_status(cfg: dict, item_id: int, status: str) -> None:
                 feedback.record(db, item_id, "action" if status == "done" else "other")
 
 
+def set_many(cfg: dict, item_ids: list[int], command: str) -> None:
+    """Stav (nebo „undo“) několika položek naráz – „hotové celé vlákno“. Nejdřív se ověří, že
+    všechny existují, ať se nezmění jen část; položky už v cílovém stavu se přeskočí, aby jejich
+    dřívější „undo“ zůstalo."""
+    with opened() as db:
+        rows = {r["id"]: r for r in db.execute(
+            f"SELECT id, status, undo FROM items WHERE kind IN {CLOSABLE} AND id IN ({','.join('?' * len(item_ids))})",
+            item_ids)}
+    missing = [i for i in item_ids if i not in rows]
+    if missing:
+        raise SystemExit(f"Úkol {missing[0]} neexistuje.")
+    for item_id in item_ids:
+        if command == "undo":
+            if rows[item_id]["undo"]:
+                undo(cfg, item_id)
+        elif rows[item_id]["status"] != STATUSES[command]:
+            set_status(cfg, item_id, STATUSES[command])
+
+
 def _remember(db: sqlite3.Connection, row) -> None:
     """Uloží stav položky (a její zpětnou vazbu) před změnou. Volající drží transakci."""
     verdict = db.execute("SELECT * FROM feedback WHERE item_id = ?", (row["id"],)).fetchone()

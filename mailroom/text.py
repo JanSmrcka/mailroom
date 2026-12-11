@@ -41,7 +41,8 @@ def _quote_pattern(quote) -> re.Pattern | None:
     words = re.findall(r"\w+", printable(quote))
     if not 3 <= len(words) <= QUOTE_WORDS:
         return None
-    return re.compile(r"\W+".join(map(re.escape, words)), re.I)
+    # celá slova: „approve the invoice“ nesmí najít „disapprove the invoice“
+    return re.compile(r"(?<!\w)" + r"\W+".join(map(re.escape, words)) + r"(?!\w)", re.I)
 
 
 def find_quote(quote, *texts: str) -> tuple[int, int, int] | None:
@@ -64,7 +65,7 @@ def excerpt(body: str | None, quote: str | None = None, size: int = EXCERPT_CHAR
     where = find_quote(quote, body)
     start = 0
     if where and where[2] > size * 2 // 3:
-        start = max(0, where[1] - size // 3)
+        start = max(0, where[1] - max(0, min(size // 3, size - (where[2] - where[1]))))
         start = body.find(" ", start, where[1]) + 1 or start  # ne uprostřed slova
     end = min(len(body), start + size)
     if end < len(body):

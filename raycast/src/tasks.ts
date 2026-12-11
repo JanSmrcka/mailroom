@@ -10,6 +10,7 @@ import {
   dueChange,
   setDue,
   setStatus,
+  setStatuses,
   snoozeItem,
   snoozedUntil,
   toTask,
@@ -33,10 +34,11 @@ export const markDone = (run: Run, item: Item) =>
 
 /** Closes the item and the other open ones of its thread; Undo opens them all again. */
 export const markAllDone = (run: Run, items: Item[]) => {
-  const each = (command: Parameters<typeof setStatus>[1]) => async () => {
-    for (const i of items) await setStatus(i.id, command);
-  };
-  return run(`${items.length} done`, each(COMMAND.close), { title: "Open again", job: each("undo") });
+  const ids = items.map((i) => i.id);
+  return run(`${items.length} done`, () => setStatuses(ids, COMMAND.close), {
+    title: "Open again",
+    job: () => setStatuses(ids, "undo"),
+  });
 };
 
 export const dismiss = (run: Run, item: Item) => change(run, "Dismissed", item.id, COMMAND.dismiss, "Open again");
