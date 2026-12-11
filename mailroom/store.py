@@ -79,7 +79,8 @@ CREATE TABLE IF NOT EXISTS items (
     asked_at TEXT,                     -- kdy přišla otázka „ještě to platí?“ (úkol dlouho otevřený)
     created_at TEXT,                   -- kdy položka vznikla (run_id se při novém shrnutí zprávy mění)
     kept_at TEXT,                      -- kdy uživatel řekl „ještě to platí“ / vrátil ji / vrátila se z odkladu
-    undo TEXT);                        -- stav před poslední změnou uživatelem (JSON), pro vzetí zpět
+    undo TEXT,                         -- stav před poslední změnou uživatelem (JSON), pro vzetí zpět
+    uid TEXT);                         -- UID schůzky z pozvánky (invite): zrušit ji smí jen zrušení s týmž UID
 """
 # indexy pro pohled po lidech a přípravu schůzky (zprávy se nemažou, tabulky rostou)
 INDEXES = """
@@ -95,7 +96,7 @@ ADDED_COLUMNS = (("items", "priority"), ("items", "closed_by"), ("items", "origi
                  ("messages", "address"), ("threads", "brief"), ("threads", "brief_at"),
                  ("waiting", "person_id"), ("seen", "link"), ("seen", "sent"), ("items", "asked_at"), ("items", "created_at"),
                  ("waiting", "replied_at"), ("waiting", "judged_at"), ("waiting", "nudged_at"),
-                 ("items", "kept_at"), ("items", "undo"))
+                 ("items", "kept_at"), ("items", "undo"), ("items", "uid"))
 COLUMN_TYPES = {"person_id": "INTEGER REFERENCES people(id)", "sent": "INTEGER"}  # ostatní jsou TEXT
 
 # podoba uložených shrnutí vláken; změna čísla je při otevření databáze zahodí
@@ -218,6 +219,14 @@ def set_meta(db: sqlite3.Connection, key: str, value: str | None) -> None:
         db.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", (key, value))
 
 
+def instant(iso: str | None) -> float | None:
+    """Uložený čas jako okamžik (sekundy), ať se dá porovnat bez ohledu na časové pásmo zápisu."""
+    try:
+        return dt.datetime.fromisoformat(iso).timestamp()
+    except (TypeError, ValueError):
+        return None
+
+
 def rekey(db: sqlite3.Connection, messages: list[dict]) -> int:
     """Mail dal známé zprávě jiné číslo (přestavba indexu, přesun mezi složkami): přepíše ho
     i u nás, aby položky dál vedly na správnou zprávu. Za tutéž zprávu se bere jen ta se stejným
@@ -231,7 +240,7 @@ def rekey(db: sqlite3.Connection, messages: list[dict]) -> int:
     for m in messages:
         rows = stored.get((m["link"], int(m["sent"])), [])
         if len(rows) == 1 and rows[0]["id"] != m["id"] and rows[0]["id"] not in present \
-                and rows[0]["received"] == m["received"].isoformat() and (rows[0]["address"] or "") == (m.get("address") or ""):
+                and instant(rows[0]["received"]) == m["received"].timestamp() and (rows[0]["address"] or "") == (m.get("address") or ""):
             moves[rows[0]["id"]] = m["id"]
     if not moves:
         return 0

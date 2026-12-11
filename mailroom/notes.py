@@ -11,11 +11,12 @@ import json
 import os
 import re
 import sqlite3
+import tempfile
 from pathlib import Path
 
 from . import feedback
 from .store import CLOSABLE
-from .text import clean
+from .text import md_text
 
 NOTE_GLOB = "????-??-?? Mail summary.md"
 TASK_LINE = re.compile(r"(?m)^- \[([ xX])\] .*\^ms(\d+)\s*$")
@@ -25,8 +26,23 @@ IMPORT_DAYS = 14  # jak staré poznámky se ještě čtou kvůli zaškrtnutí
 
 
 def md(text) -> str:
-    """Jednořádkový text bezpečný pro Obsidian: žádné nechtěné #tagy, odkazy ani HTML."""
-    return re.sub(r"([\\\[\]#*<`])", r"\\\1", clean(text)).replace("%%", r"\%\%")
+    """Jednořádkový text bezpečný pro Obsidian: žádné nechtěné #tagy, odkazy (ani holé URL
+    v předmětu nebo jménu odesílatele), obrázky ani HTML."""
+    return md_text(text).replace("%%", r"\%\%")
+
+
+def write_note(path: Path, text: str) -> None:
+    """Zapíše poznámku najednou (přes dočasný soubor). Dočasný soubor má náhodné jméno a vzniká
+    výhradně nový: složka s poznámkami může patřit synchronizaci nebo jiným lidem a podstrčený
+    symlink by jinak agenta s Full Disk Access přiměl přepsat soubor kdekoli jinde."""
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text.rstrip("\n") + "\n")
+        os.replace(tmp, path)  # přejmenování symlink v cíli nenásleduje, nahradí ho
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
 
 
 def notes_dir(cfg: dict) -> Path:
@@ -102,9 +118,7 @@ def export_day(db: sqlite3.Connection, cfg: dict, day: str) -> Path | None:
         return None
     text = _front_matter(cfg, day, total, runs[-1]["model"]) + "".join(blocks)
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.tmp")
-    tmp.write_text(text.rstrip("\n") + "\n", encoding="utf-8")
-    os.replace(tmp, path)
+    write_note(path, text)
     with db:  # co je teď v poznámce zaškrtnuté – proti tomu se pozná ruční změna
         db.execute("UPDATE items SET noted = CASE status WHEN 'done' THEN 'done' ELSE 'open' END "
                    f"WHERE kind IN {CLOSABLE} AND status != 'dismissed' "

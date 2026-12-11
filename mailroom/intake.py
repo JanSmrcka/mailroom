@@ -69,7 +69,7 @@ def collect(db: sqlite3.Connection, cfg: dict, now: dt.datetime, hours: float | 
     # Message-ID jen okopírovala (nesmí tím umlčet sebe ani převzít cizí místo).
     stored: dict[tuple, set] = {}
     for link, sent, received in db.execute("SELECT link, sent, received FROM messages WHERE link != ''"):
-        stored.setdefault((link, sent), set()).add(received)
+        stored.setdefault((link, sent), set()).add(store.instant(received))  # okamžik, ne zápis: pásmo se může změnit
     seen_links = {(r[0], r[1]) for r in db.execute("SELECT link, sent FROM seen WHERE link != ''")} - set(stored)
     by_id = {r[0] for r in db.execute("SELECT id FROM messages UNION SELECT id FROM seen")}
     legacy = {r[0] for r in db.execute("SELECT id FROM seen WHERE link IS NULL")}  # z doby před Message-ID
@@ -82,7 +82,7 @@ def collect(db: sqlite3.Connection, cfg: dict, now: dt.datetime, hours: float | 
         if not m["link"]:
             return m["id"] not in by_id
         key = (m["link"], int(m["sent"]))
-        return m["received"].isoformat() not in stored.get(key, ()) and key not in seen_links
+        return m["received"].timestamp() not in stored.get(key, ()) and key not in seen_links
 
     messages = [m for m in window if fresh(m)]
     # Odeslané: nové (na co čekám, na co jsem odpověděl) + cokoli ve vláknech nových zpráv (kontext)

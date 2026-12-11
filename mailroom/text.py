@@ -50,7 +50,14 @@ def clean(text) -> str:
 def plain(text) -> str:
     """Text od modelu určený k zobrazení: jeden řádek a místo odkazu jen název serveru. Adresu
     mohl modelu podstrčit e-mail; skutečný odkaz je v e-mailu, na který položka vede."""
-    return URL.sub(lambda m: f"{m[1].rstrip('.,;:')} (link in the e-mail)".lstrip(), clean(text))
+    return URL.sub(lambda m: f"{_host(m[1])} (link in the e-mail)".lstrip(), clean(text))
+
+
+def _host(host: str) -> str:
+    """Název serveru z odkazu tak, aby se sám nestal odkazem: bez „www.“, který Markdown
+    (GFM i Obsidian) promění v klikací adresu."""
+    host = host.rstrip(".,;:")
+    return host[4:] if host.lower().startswith("www.") else host
 
 
 def quoted(text: str) -> str:

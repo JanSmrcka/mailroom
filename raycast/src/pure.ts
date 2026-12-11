@@ -159,7 +159,22 @@ export function reviewPath(stdout: string): string | null {
  * every character that starts markup escaped, so it cannot render as an image (which would be
  * fetched from a foreign address), a link or HTML. The engine does the same for its summaries.
  */
-export const mdText = (text: string) => text.replace(/\s+/g, " ").trim().replace(/([\\`*_[\]<>|~#&!])/g, "\\$1");
+export const mdText = (text: string) =>
+  noLinks(text.replace(/\s+/g, " ").trim()).replace(/([\\`*_[\]<>|~#&!])/g, "\\$1");
+
+// a link of any scheme (https://, obsidian://, file:// …) or www.; not an address inside a word or an e-mail
+const URL = /(?<![a-z0-9@.])(?:[a-z][a-z0-9+.-]{1,20}:\/\/|www\.)([^\s/<>()[\]"']*)[^\s<>()[\]"']*/gi;
+
+/**
+ * Links replaced by the bare host name, without "www." (Markdown would turn that into a link again);
+ * the real link is in the e-mail. Same as the engine's text.plain.
+ */
+export function noLinks(text: string): string {
+  return text.replace(URL, (_, host: string) => {
+    const name = host.replace(/[.,;:]+$/, "").replace(/^www\./i, "");
+    return `${name} (link in the e-mail)`.trimStart();
+  });
+}
 
 /** Markdown written by the engine (see mdText) back as the plain text it stands for. */
 export const mdPlain = (markdown: string) => markdown.replace(/\\([\\`*_[\]<>|~#&!])/g, "$1");
@@ -247,16 +262,29 @@ export function threads(items: Item[]): Thread[] {
 
 const quote = (s: string) => `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 
+/** The Message-ID (without angle brackets) from a message:// link; null when there is none. */
+export function messageId(link: string | null): string | null {
+  if (!link?.startsWith("message://")) return null;
+  try {
+    return decodeURIComponent(link.slice("message://".length)).replace(/^<|>$/g, "").trim() || null;
+  } catch {
+    return null;
+  }
+}
+
 /** AppleScript that opens a reply window in Mail for the drafted message (nothing is sent). */
 export function replyScript(draft: Draft): string {
   if (!draft.account || !draft.mailbox || draft.id == null) {
     throw new Error("The original message is not stored any more");
   }
+  // Mail's id changes when it rebuilds its index: the Message-ID makes sure the reply goes to the same mail
+  const mid = messageId(draft.link);
   return `tell application "Mail"
   activate
   set found to (messages of mailbox ${quote(draft.mailbox)} of account ${quote(draft.account)} whose id is ${Number(draft.id)})
   if (count of found) is 0 then error "The message is no longer in ${draft.mailbox.replace(/["\\]/g, "")}"
-  reply (item 1 of found) opening window yes${draft.sent ? " reply to all yes" : ""}
+${mid ? `  if message id of (item 1 of found) does not contain ${quote(mid)} then error "Mail renumbered its messages; open the e-mail and reply from there"
+` : ""}  reply (item 1 of found) opening window yes${draft.sent ? " reply to all yes" : ""}
 end tell
 delay 1.2`;
 }

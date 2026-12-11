@@ -201,8 +201,10 @@ def format_email(n: int, m: dict) -> str:
         f"To: {field(m['to'])[:300]}\n"
         + (f"Cc: {field(m['cc'])[:300]}\n" if m.get("cc") else "")
         + (f"Thread: {m['tlabel']}\n" if m.get("tlabel") else "")
-        + (f"Thread state so far: {field(m['tstate'])}\n" if m.get("tstate") else "")
-        + (f"Tasks already tracked in this thread: {field('; '.join(m['topen']))}\n" if m.get("topen") else "")
+        # dřívější text modelu: mohl ho ovlivnit e-mail, proto jako citovaná data, ne jako řádky hlavičky
+        + (f"Thread state so far:\n{quoted(field(m['tstate']))}\n" if m.get("tstate") else "")
+        + (f"Tasks already tracked in this thread:\n{quoted(chr(10).join(field(t) for t in m['topen']))}\n"
+           if m.get("topen") else "")
         + ("Direction: SENT by the reader\n" if m["sent"] else "")
         + f"{'Sent' if m['sent'] else 'Received'}: {m['received']:%Y-%m-%d %H:%M (%A)}\n"
         f"Folder: {m['folder']}\n"

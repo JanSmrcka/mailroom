@@ -13,7 +13,7 @@ import sqlite3
 
 from . import people, tracking
 from .store import CLOSABLE, RUN_DAY, marks
-from .text import clean, has_passed, plain, thread_title
+from .text import clean, has_passed, plain, poses_as_instructions, thread_title
 
 DAY = re.compile(r"\d{4}-\d\d-\d\d")
 # jen výslovný termín – běžná slova („hosted by“, „od 10 do 12“) z data termín úkolu nedělají
@@ -126,7 +126,9 @@ class _Run:
         done = set(noise)
         for t in states:
             m = self._message(t.get("email"))
-            if m and clean(t.get("state")) and m["conversation"] not in done:
+            if m and m.get("suspect"):
+                continue  # stav by do dalších promptů přenesl, co si takový e-mail přeje
+            if m and clean(t.get("state")) and m["conversation"] not in done and not poses_as_instructions(t["state"]):
                 done.add(m["conversation"])
                 self.db.execute(
                     "INSERT INTO threads (conversation, title, state, updated_at) VALUES (?, ?, ?, ?) "
@@ -253,7 +255,8 @@ class _Run:
         """Pozvánka čeká na odpověď (hromadné a proběhlé ne); zrušení schůzky ji zavírá."""
         invite = m.get("invite") or {}
         if invite.get("method") == "CANCEL":
-            self.days |= tracking.cancel_invites(self.db, m, self.now)
+            if not m.get("suspect"):  # zrušení si může poslat kdokoli; to, které se snaží řídit model, nic nezavře
+                self.days |= tracking.cancel_invites(self.db, m, self.now)
             return
         start = invite.get("start")
         if invite.get("recurring") and has_passed(start, self.now):
@@ -261,6 +264,8 @@ class _Run:
         if (invite.get("method") == "REQUEST" and not m["bulk"] and m["id"] not in self.has_invite
                 and invite["attendees"] <= self.cfg["invite_max_attendees"] and not has_passed(start, self.now)):
             self._insert("invite", m["id"], thread_title(m["subject"]), start)
+            if invite.get("uid"):
+                self.db.execute("UPDATE items SET uid = ? WHERE id = ?", (invite["uid"], self.created[-1]))
 
     def save_unplaced(self) -> None:
         """Zpráva, kterou model ani napodruhé nezařadil, nesmí z přehledu vypadnout: FYI

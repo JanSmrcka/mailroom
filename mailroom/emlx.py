@@ -38,6 +38,7 @@ BLOCK_CLOSE = {tag: re.compile(rf"(?i)</{tag}\s*>") for tag in ("style", "script
 
 MAX_ATTACHMENTS = 3
 MAX_ATTACHMENT_BYTES = 20_000_000
+MAX_ATTACHMENT_NAME = 200
 MAX_UNZIPPED_BYTES = 30_000_000  # rozbalená část .docx/.xlsx; víc je chyba nebo zip bomba
 
 
@@ -186,7 +187,9 @@ def parse_ics(ics: str) -> dict | None:
     except (ValueError, OverflowError):
         return None
     method = re.search(r"(?m)^METHOD:(\w+)", ics)
+    uid = re.search(r"(?m)^UID[^:\r\n]*:([^\r\n]{1,500})", event)
     return {"method": method[1].upper() if method else "REQUEST", "start": when,
+            "uid": uid[1].strip() if uid else None,
             "attendees": len(re.findall(r"(?m)^ATTENDEE", event)),
             "recurring": bool(re.search(r"(?m)^RRULE", event))}
 
@@ -204,7 +207,7 @@ def invite_of(msg, path: Path) -> dict | None:
         if not ics.strip():  # u .partial.emlx leží obsah vedle jako soubor
             ics = next((f.read_text("utf-8", "replace") for f in external_files(path)
                         if f.suffix.lower() == ".ics"), "")
-        info = parse_ics(ics) or {"method": "REQUEST", "start": None, "attendees": 0, "recurring": False}
+        info = parse_ics(ics) or {"method": "REQUEST", "start": None, "attendees": 0, "recurring": False, "uid": None}
         info["method"] = str(part.get_param("method") or info["method"]).upper()
         return info
     return None
@@ -266,18 +269,27 @@ def file_text(path: Path) -> str:
 
 
 def attachment_texts(path: Path, limit: int) -> list[tuple[str, str]]:
-    """(název, začátek textu) nejvýše tří čitelných příloh zprávy."""
-    msg, external, out = parse_emlx(path), external_files(path), []
+    """(název, začátek textu) nejvýše tří čitelných příloh zprávy. Počítají se pokusy, ne úspěchy:
+    zpráva s tisíci prázdných PDF jinak spustí tisíce čteček."""
+    msg, external, out, tried = parse_emlx(path), external_files(path), [], 0
     with tempfile.TemporaryDirectory() as tmp:
         for part in safe(lambda: list(msg.walk()), []):
             name = re.sub(r"\s+", " ", safe(part.get_filename, None) or "")
             ext = Path(name).suffix.lower() if name else ""
-            if ext not in READERS or len(out) >= MAX_ATTACHMENTS:
+            if ext not in READERS:
                 continue
+            if tried >= MAX_ATTACHMENTS:
+                break
+            tried += 1
             file = None
+            raw = safe(lambda: part.get_payload(), None)
+            if isinstance(raw, str) and len(raw) * 3 // 4 > MAX_ATTACHMENT_BYTES:
+                continue  # velikost se pozná už ze zakódovaného textu: nic se nedekóduje ani nezapisuje
             data = safe(lambda: part.get_payload(decode=True), None)
             if data:
-                file = Path(tmp) / f"{len(out)}{ext}"
+                if len(data) > MAX_ATTACHMENT_BYTES:
+                    continue
+                file = Path(tmp) / f"{tried}{ext}"
                 file.write_bytes(data)
             else:  # příloha leží vedle zprávy; názvy se mohou lišit normalizací, proto i podle přípony
                 file = next((f for f in external if unicodedata.normalize("NFC", f.name) == name),
@@ -288,5 +300,5 @@ def attachment_texts(path: Path, limit: int) -> list[tuple[str, str]]:
                 continue
             text = re.sub(r"\s+", " ", file_text(file)).strip()
             if text:
-                out.append((name, shorten(text, limit)))
+                out.append((shorten(name, MAX_ATTACHMENT_NAME), shorten(text, limit)))
     return out

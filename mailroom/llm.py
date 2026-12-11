@@ -7,7 +7,9 @@ a přesměrování jinam se nenásleduje.
 
 from __future__ import annotations
 
+import ipaddress
 import json
+import socket
 import urllib.error
 import urllib.request
 from urllib.parse import urlparse
@@ -20,6 +22,16 @@ _schema_in_prompt: set[str] = set()
 
 class Unavailable(SystemExit):
     """Model teď není k dispozici (Ollama neběží, model chybí). Není to chyba pošty."""
+
+
+class Failed(SystemExit):
+    """Model běží, ale s touhle dávkou si neporadil (timeout, chyba serveru, nesmyslná odpověď).
+    Počítá se jako selhání dávky – jinak by jeden e-mail, na kterém se model zacyklí, zastavil vše."""
+
+
+# Strop délky odpovědi v tokenech: zacyklený model skončí useknutým JSON (= chyba dávky), ne timeoutem
+MAX_REPLY_TOKENS = 4096
+MAX_REPLY_BYTES = 10_000_000
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -37,7 +49,7 @@ def chat(cfg: dict, system: str, user: str, schema: dict | None = None) -> str:
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
         "stream": False,
         "think": False,  # uvažující modely jinak "přemýšlí" minuty nad každou dávkou
-        "options": {"temperature": 0.1, "num_ctx": cfg["num_ctx"]},
+        "options": {"temperature": 0.1, "num_ctx": cfg["num_ctx"], "num_predict": MAX_REPLY_TOKENS},
     }
     if schema and cfg["model"] in _schema_in_prompt:
         payload["messages"][0]["content"] += (
@@ -50,18 +62,29 @@ def chat(cfg: dict, system: str, user: str, schema: dict | None = None) -> str:
     )
     try:
         with _direct.open(req, timeout=1800) as r:
-            reply = json.load(r)
+            reply = json.loads(r.read(MAX_REPLY_BYTES))
     except urllib.error.HTTPError as e:
         if e.code == 501 and schema and cfg["model"] not in _schema_in_prompt:
             _schema_in_prompt.add(cfg["model"])
             return chat(cfg, system, user, schema)
-        raise Unavailable(f"Ollama vrátila chybu {e.code}: {e.read().decode(errors='replace')[:300]}\n"
-                          f"Je model stažený? → ollama pull {cfg['model']}")
-    except (urllib.error.URLError, OSError, ValueError) as e:
+        detail = e.read(2000).decode(errors="replace")[:300]
+        if e.code == 404:
+            raise Unavailable(f"Ollama nezná model {cfg['model']}: {detail}\nStáhněte ho: ollama pull {cfg['model']}")
+        raise Failed(f"Ollama vrátila chybu {e.code}: {detail}")
+    except urllib.error.URLError as e:
+        if isinstance(e.reason, (TimeoutError, socket.timeout)):
+            raise Failed(f"Model neodpověděl včas ({e.reason}).")
         raise Unavailable(f"Ollama na {cfg['ollama_url']} neodpovídá ({e}). "
                           "Spusťte ji: brew services start ollama")
+    except (TimeoutError, socket.timeout) as e:
+        raise Failed(f"Model neodpověděl včas ({e}).")
+    except OSError as e:
+        raise Unavailable(f"Ollama na {cfg['ollama_url']} neodpovídá ({e}). "
+                          "Spusťte ji: brew services start ollama")
+    except ValueError as e:
+        raise Failed(f"Ollama vrátila odpověď, která není JSON ({e}).")
     if not isinstance(reply, dict) or not isinstance((reply.get("message") or {}).get("content"), str):
-        raise Unavailable("Ollama vrátila odpověď v nečekaném tvaru.")
+        raise Failed("Ollama vrátila odpověď v nečekaném tvaru.")
     if reply.get("prompt_eval_count", 0) >= cfg["num_ctx"] - 64:
         print("Pozor: dávka zaplnila celý kontext modelu, část e-mailů mohla být oříznuta "
               "(zvyšte num_ctx nebo snižte max_body_chars).")
@@ -97,4 +120,9 @@ def unload(cfg: dict) -> None:
 def is_local(url: str) -> bool:
     """Míří adresa modelu na tento počítač?"""
     host = (urlparse(url).hostname or "").lower()
-    return host in ("localhost", "::1") or host.startswith("127.")
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback   # "127.evil.example" je jméno, ne adresa
+    except ValueError:
+        return False

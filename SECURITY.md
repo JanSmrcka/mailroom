@@ -26,8 +26,8 @@ running under your macOS account is **not** something Mailroom defends against.
 
 - The engine's only network code is HTTP to `ollama_url` (`mailroom/llm.py`). The connection goes
   there directly: system and environment HTTP proxies are bypassed and redirects are refused.
-- `ollama_url` must be `http(s)://`. If it does not point at this Mac, the status view and the
-  menu bar show a problem naming the host your mail is sent to.
+- `ollama_url` must be `http(s)://`. If its host is not `localhost` or a loopback IP address, the
+  status view and the menu bar show a problem naming the host your mail is sent to.
 - No telemetry. The Raycast extension makes no network calls.
 
 **Mail and Calendar**
@@ -40,8 +40,8 @@ running under your macOS account is **not** something Mailroom defends against.
 
 - Text from mail and from the model is escaped before it is shown as Markdown, in the notes and in
   the Catch Me Up view, so it cannot render as an image (which would be fetched from a foreign
-  address), a link or HTML. Links in model output are replaced by the host name and "(link in the
-  e-mail)".
+  address), a link or HTML. Links in model output and in subjects and sender names are replaced
+  by the host name (without `www.`, which Markdown would link again) and "(link in the e-mail)".
 - Mail links are percent-encoded `message://` URLs.
 
 **Commands**
@@ -54,27 +54,41 @@ running under your macOS account is **not** something Mailroom defends against.
 **Hostile mail**
 
 - Body and attachment text reach the model quoted line by line. Header fields (subject, names,
-  attachment names) are collapsed to one line and cannot open another `### EMAIL` block.
+  attachment names) are collapsed to one line and cannot open another `### EMAIL` block. Text the
+  model wrote earlier (thread state, tracked tasks) goes back into prompts quoted the same way,
+  never as a header line.
 - Fixed rules in `mailroom/ingest.py` override the model:
   - an item must reference a received mail of the current batch;
   - bulk mail and invitations never become tasks, and sent mail yields no items;
-  - a mail detected as posing as instructions yields no task and no date;
+  - a mail detected as posing as instructions yields no task and no date, is sent to the model
+    on its own (so it cannot attach a task to another mail of the batch) and leaves no thread
+    state behind;
   - an item that names a long number, an e-mail address or a link that is not in the mail it
     claims to come from is replaced by "Read this e-mail yourself …".
-- A message is identified by its Message-ID **and** its received time and sender, so a mail that
-  copies another mail's Message-ID neither takes over that mail's task nor hides itself.
-- A batch that keeps failing is retried mail by mail and finally stored unsorted, so one e-mail
-  cannot stop the processing of the rest. Text is cut and parsed with linear-time patterns before
+- A message is identified by its Message-ID **and** its received time (and, when it is renumbered,
+  its sender), so a mail that copies another mail's Message-ID does not take over that mail's task.
+- A batch that keeps failing – invalid answer, model timeout or server error – is retried mail by
+  mail and finally stored unsorted, so one e-mail cannot stop the processing of the rest. The
+  model's answer is capped in length, so a mail that makes it loop ends as a failed batch. Text is cut and parsed with linear-time patterns before
   it is processed.
-- Attachments: at most 3 per mail and 20 MB each, written under fixed names into a private
-  temporary directory. Archive members are capped at 30 MB and never extracted to disk. External
+- Attachments: at most 3 readable attachments per mail are tried (not 3 successes), each at most
+  20 MB, checked before it is decoded; written under fixed names into a private temporary
+  directory. Archive members are capped at 30 MB and never extracted to disk. External
   readers (`textutil`, PDFKit) time out after 30 s; `textutil` is told the format and not to load
   remote resources.
+
+- A meeting cancellation closes an invitation only when it carries the same iCalendar UID
+  (invitations stored before this check: same thread or organiser address). A cancellation that
+  poses as instructions closes nothing.
+- "Draft Reply" checks the Message-ID of the mail it replies to, so a message renumbered by Mail
+  cannot receive a draft written for another one.
 
 **Files**
 
 - The state directory, the database, backups, `config.json` and `context.md` are created for the
   owner only (0700 / 0600), and looser permissions on existing files are tightened.
+- Notes are written through a temporary file with a random name that must not exist yet, so a
+  symlink planted in the notes folder cannot redirect the write elsewhere.
 
 ## What is not protected
 
@@ -112,7 +126,8 @@ access to your mail, and the Raycast extension keeps calling the checkout that r
 - copies also exist in Raycast's cache, in notifications, on the clipboard, and in the reply draft
   that Mail saves to the server.
 
-If `output_dir` is in a synced vault, the notes sync with it.
+If `output_dir` is in a synced vault, the notes sync with it. The notes are also an input:
+anyone who can edit them there can tick or untick tasks, which closes or reopens them in Mailroom.
 
 **Other limits**
 

@@ -58,6 +58,18 @@ class Tracking(StoreCase):
         self.save([mail(2, conversation=2, subject="Canceled: Planning", invite=cancel, minutes=10)])   # --hours
         self.assertEqual(self.items("status", "kind = 'invite'"), [("open",), ("open",)])
 
+    def test_forged_cancellation_does_not_close_an_invitation_with_a_uid(self):
+        self.save([invitation(1, subject="Board", uid="evt-1@corp")])
+        forged = {"method": "CANCEL", "start": None, "attendees": 0, "uid": None}
+        self.save([mail(2, conversation=1, subject="Canceled: Board", invite=forged, minutes=5)])   # From i vlákno sedí
+        self.save([mail(3, conversation=1, subject="Canceled: Board", invite={**forged, "uid": "guess"}, minutes=6)])
+        self.save([mail(4, conversation=1, subject="Canceled: Board", invite={**forged, "uid": "evt-1@corp"},
+                        suspect=True, minutes=7)])
+        self.assertEqual(self.items("status", "kind = 'invite'"), [("open",)])
+        self.save([mail(5, conversation=9, subject="Canceled: Board", invite={**forged, "uid": "evt-1@corp"},
+                        address="other@x", minutes=8)])
+        self.assertEqual(self.items("status, closed_by", "kind = 'invite'"), [("done", "cancelled")])
+
     def test_one_response_answers_one_of_two_invitations_with_the_same_title(self):
         self.save([invitation(1, subject="1:1", minutes=0), invitation(2, subject="1:1", start="2026-12-17 09:30", minutes=5)])
         accepted = mail(9, conversation=99, sent=True, minutes=10, subject="Accepted: 1:1",

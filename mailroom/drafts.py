@@ -36,8 +36,8 @@ def draft_reply(cfg: dict, item_id: int) -> dict:
         f"\n{me + ' (the reader)' if m['sent'] else m['sender']} · {m['received'][:16].replace('T', ' ')}\n"
         f"{quoted(shorten(m['body'], EARLIER_CHARS))}\n" for m in reversed(earlier))
     user = (
-        (f"What the reader needs to do: {row['text']}\n" if row["kind"] == "action" else "")
-        + (f"Where the thread stands: {row['state']}\n" if row["state"] else "")
+        (f"What the reader needs to do:\n{quoted(row['text'])}\n" if row["kind"] == "action" else "")
+        + (f"Where the thread stands:\n{quoted(row['state'])}\n" if row["state"] else "")
         + (f"\nEARLIER IN THE THREAD (oldest first){history}" if history else "")
         + ("\nThe e-mail below was written by the reader; draft a follow-up to it.\n" if row["sent"] else "")
         + f"\nE-MAIL TO REPLY TO\nFrom: {row['sender']}\nSubject: {row['subject']}\n\n{quoted(row['body'])}"
