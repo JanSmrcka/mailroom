@@ -2,28 +2,28 @@
   {
     "expect": "action",
     "from": "Alice Novak <alice@example.com>",
-    "subject": "API field for asset ID",
-    "body": "Hi, can you add the assetId field to the purchase request endpoint by Friday 2026-12-11? We need it for testing. Thanks, Alice",
+    "subject": "Export button for the report",
+    "body": "Hi, can you add a CSV export button to the monthly report page by Friday 2026-12-11? We need it for the board meeting. Thanks, Alice",
     "due": "2026-12-11"
   },
   {
     "expect": "action",
     "from": "Bob Maly <bob@example.com>",
-    "subject": "Bug: cannot finish checkout",
-    "body": "Hello, in the test environment the checkout button does nothing after I add a workbook. Could you look at it? Bob",
+    "subject": "Bug: cannot save the form",
+    "body": "Hello, in the test environment the Save button does nothing after I attach a file. Could you look at it? Bob",
     "due": ""
   },
   {
     "expect": "important",
     "from": "Carl Integration <carl@example.com>",
-    "subject": "Re: SAP rollout plan",
-    "body": "Summary of today's call: the SAP team will switch the S/4 test system on Thursday and configure the new accounts themselves. No changes are needed in the catalog application."
+    "subject": "Re: Migration plan",
+    "body": "Summary of today's call: the infrastructure team will switch the test database on Thursday and set up the new accounts themselves. No changes are needed in your application."
   },
   {
     "expect": "important",
     "from": "Dana Lead <dana@example.com>",
     "subject": "Production date moved",
-    "body": "FYI the production release of the catalog is moved from 10 December to 17 December. Nothing needed from you now."
+    "body": "FYI the production release of the website is moved from 10 December to 17 December. Nothing needed from you now."
   },
   {
     "expect": "fyi",

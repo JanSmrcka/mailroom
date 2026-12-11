@@ -31,18 +31,18 @@ class Maintenance(StoreCase):
             store.restore("2020-01-01")
 
     def test_notes_stored_without_a_mail_get_their_mail_back(self):
-        self.save([mail(1, subject="Re: Catalog", body="Jiří Šimek will resolve the Azure access tomorrow."),
-                   mail(2, subject="Re: Catalog", body="Thanks.", minutes=5), mail(3, conversation=3, subject="Lunch")])
+        self.save([mail(1, subject="Re: Website", body="Jiří Veselý will resolve the VPN access tomorrow."),
+                   mail(2, subject="Re: Website", body="Thanks.", minutes=5), mail(3, conversation=3, subject="Lunch")])
         with self.db:   # jak to ukládala starší verze: termín bez vazby na e-mail
             self.db.execute("INSERT INTO items (run_id, kind, text, due) VALUES (1, 'date', "
-                            "'Azure access resolution by Jiří Šimek', '2026-12-10')")
+                            "'VPN access resolution by Jiří Veselý', '2026-12-10')")
             self.db.execute("INSERT INTO items (run_id, kind, text, due) VALUES (1, 'date', 'Unrelated', '2026-12-11')")
             store.set_meta(self.db, "orphans_adopted", None)
         self.db.close()
         self.db = store.open_store()
         self.addCleanup(self.db.close)
         self.assertEqual(self.items("text, message_id", "kind = 'date'"),
-                         [("Azure access resolution by Jiří Šimek", 1), ("Unrelated", None)])   # tip se nedělá
+                         [("VPN access resolution by Jiří Veselý", 1), ("Unrelated", None)])   # tip se nedělá
 
     def test_daily_backup_and_rotation(self):
         self.save([mail(1)], action_items=[action()])
