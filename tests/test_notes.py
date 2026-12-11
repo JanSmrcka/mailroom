@@ -11,6 +11,7 @@ class Formatting(unittest.TestCase):
         self.assertEqual(notes.md("- fix #EC-12 [[x]] <b>\n now"), r"fix \#EC-12 \[\[x\]\] \<b\> now")
         self.assertEqual(notes.md("Invoice https://www.evil.example/pay ![[x]] %%"),     # předmět, odesílatel
                          r"Invoice evil.example (link in the e-mail) \!\[\[x\]\] \%\%")
+        self.assertEqual(notes.md("see https://www.www.evil.com/x"), "see evil.com (link in the e-mail)")
 
     def test_thread_title(self):
         self.assertEqual(text.thread_title("RE: Fw: Deploy plan"), "Deploy plan")

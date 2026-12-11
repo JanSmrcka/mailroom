@@ -67,9 +67,11 @@ running under your macOS account is **not** something Mailroom defends against.
     claims to come from is replaced by "Read this e-mail yourself …".
 - A message is identified by its Message-ID **and** its received time (and, when it is renumbered,
   its sender), so a mail that copies another mail's Message-ID does not take over that mail's task.
-- A batch that keeps failing – invalid answer, model timeout or server error – is retried mail by
-  mail and finally stored unsorted, so one e-mail cannot stop the processing of the rest. The
-  model's answer is capped in length, so a mail that makes it loop ends as a failed batch. Text is cut and parsed with linear-time patterns before
+- A batch that keeps failing – an invalid or cut-off answer – is retried mail by mail and finally
+  stored unsorted, so one e-mail cannot stop the processing of the rest. The model's answer is
+  capped in length, so a mail that makes it loop ends as a failed batch. A timeout or a server
+  error from Ollama counts as "model not running": the batch waits rather than being stored
+  unsorted, so a mail that crashes Ollama itself still stalls processing. Text is cut and parsed with linear-time patterns before
   it is processed.
 - Attachments: at most 3 readable attachments per mail are tried (not 3 successes), each at most
   20 MB, checked before it is decoded; written under fixed names into a private temporary

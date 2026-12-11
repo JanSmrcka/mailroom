@@ -171,7 +171,7 @@ const URL = /(?<![a-z0-9@.])(?:[a-z][a-z0-9+.-]{1,20}:\/\/|www\.)([^\s/<>()[\]"'
  */
 export function noLinks(text: string): string {
   return text.replace(URL, (_, host: string) => {
-    const name = host.replace(/[.,;:]+$/, "").replace(/^www\./i, "");
+    const name = host.replace(/[.,;:]+$/, "").replace(/^(?:www\.)+/i, "");
     return `${name} (link in the e-mail)`.trimStart();
   });
 }
@@ -283,7 +283,8 @@ export function replyScript(draft: Draft): string {
   activate
   set found to (messages of mailbox ${quote(draft.mailbox)} of account ${quote(draft.account)} whose id is ${Number(draft.id)})
   if (count of found) is 0 then error "The message is no longer in ${draft.mailbox.replace(/["\\]/g, "")}"
-${mid ? `  if message id of (item 1 of found) does not contain ${quote(mid)} then error "Mail renumbered its messages; open the e-mail and reply from there"
+${mid ? `  set mid to message id of (item 1 of found)
+  if mid is not ${quote(mid)} and mid is not ${quote(`<${mid}>`)} then error "Mail renumbered its messages; open the e-mail and reply from there"
 ` : ""}  reply (item 1 of found) opening window yes${draft.sent ? " reply to all yes" : ""}
 end tell
 delay 1.2`;

@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import ipaddress
 import json
-import socket
 import urllib.error
 import urllib.request
 from urllib.parse import urlparse
@@ -25,12 +24,14 @@ class Unavailable(SystemExit):
 
 
 class Failed(SystemExit):
-    """Model běží, ale s touhle dávkou si neporadil (timeout, chyba serveru, nesmyslná odpověď).
-    Počítá se jako selhání dávky – jinak by jeden e-mail, na kterém se model zacyklí, zastavil vše."""
+    """Model běží, ale s touhle dávkou si neporadil (useknutá nebo nesmyslná odpověď). Počítá se
+    jako selhání dávky – jinak by jeden e-mail, na kterém se model zacyklí, zastavil vše. Timeout
+    a chyba serveru jsou naopak Unavailable: bývá to Ollama (nedostatek paměti, spadlý runner),
+    ne pošta, a dávka nesmí skončit neroztříděná jen proto, že model chvíli neběží."""
 
 
-# Strop délky odpovědi v tokenech: zacyklený model skončí useknutým JSON (= chyba dávky), ne timeoutem
-MAX_REPLY_TOKENS = 4096
+# Strop délky odpovědi v tokenech: zacyklený model skončí useknutou odpovědí (= chyba dávky), ne timeoutem
+MIN_REPLY_TOKENS = 4096
 MAX_REPLY_BYTES = 10_000_000
 
 
@@ -49,7 +50,7 @@ def chat(cfg: dict, system: str, user: str, schema: dict | None = None) -> str:
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
         "stream": False,
         "think": False,  # uvažující modely jinak "přemýšlí" minuty nad každou dávkou
-        "options": {"temperature": 0.1, "num_ctx": cfg["num_ctx"], "num_predict": MAX_REPLY_TOKENS},
+        "options": {"temperature": 0.1, "num_ctx": cfg["num_ctx"], "num_predict": reply_tokens(cfg)},
     }
     if schema and cfg["model"] in _schema_in_prompt:
         payload["messages"][0]["content"] += (
@@ -68,27 +69,26 @@ def chat(cfg: dict, system: str, user: str, schema: dict | None = None) -> str:
             _schema_in_prompt.add(cfg["model"])
             return chat(cfg, system, user, schema)
         detail = e.read(2000).decode(errors="replace")[:300]
-        if e.code == 404:
-            raise Unavailable(f"Ollama nezná model {cfg['model']}: {detail}\nStáhněte ho: ollama pull {cfg['model']}")
-        raise Failed(f"Ollama vrátila chybu {e.code}: {detail}")
-    except urllib.error.URLError as e:
-        if isinstance(e.reason, (TimeoutError, socket.timeout)):
-            raise Failed(f"Model neodpověděl včas ({e.reason}).")
-        raise Unavailable(f"Ollama na {cfg['ollama_url']} neodpovídá ({e}). "
-                          "Spusťte ji: brew services start ollama")
-    except (TimeoutError, socket.timeout) as e:
-        raise Failed(f"Model neodpověděl včas ({e}).")
-    except OSError as e:
+        raise Unavailable(f"Ollama vrátila chybu {e.code}: {detail}\n"
+                          f"Je model stažený? → ollama pull {cfg['model']}")
+    except (urllib.error.URLError, OSError) as e:
         raise Unavailable(f"Ollama na {cfg['ollama_url']} neodpovídá ({e}). "
                           "Spusťte ji: brew services start ollama")
     except ValueError as e:
         raise Failed(f"Ollama vrátila odpověď, která není JSON ({e}).")
     if not isinstance(reply, dict) or not isinstance((reply.get("message") or {}).get("content"), str):
         raise Failed("Ollama vrátila odpověď v nečekaném tvaru.")
+    if reply.get("done_reason") == "length":
+        raise Failed(f"Odpověď modelu přesáhla {reply_tokens(cfg)} tokenů a byla useknutá.")
     if reply.get("prompt_eval_count", 0) >= cfg["num_ctx"] - 64:
         print("Pozor: dávka zaplnila celý kontext modelu, část e-mailů mohla být oříznuta "
               "(zvyšte num_ctx nebo snižte max_body_chars).")
     return printable(reply["message"]["content"])
+
+
+def reply_tokens(cfg: dict) -> int:
+    """Strop délky odpovědi: roste s kontextem, protože s ním rostou i dávky."""
+    return max(MIN_REPLY_TOKENS, cfg["num_ctx"] // 4)
 
 
 def parse(reply: str):
