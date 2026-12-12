@@ -330,3 +330,73 @@ export const personName = (person: Pick<Person, "name" | "address">) => person.n
 
 /** Whose view an item leads to: its sender's address; none for the reader's own sent mail. */
 export const personOf = (item: Pick<Item, "address" | "sent">) => (item.address && !item.sent ? item.address : null);
+
+/** Text from a mail kept in lines, each made inert like `mdText`, as a Markdown quote. */
+export const mdQuote = (text: string) =>
+  text
+    .split("\n")
+    // a line of the mail must not become a list, a rule or a heading inside the quote
+    .map((line) => `> ${mdText(line).replace(/^[-+=]/, "\\$&").replace(/^(\d+)([.)])/, "$1\\$2")}`.trimEnd())
+    .join("\n");
+
+/**
+ * The detail pane of an item: the whole task, the sentence of the mail it comes from, where the
+ * thread stands and a piece of the mail. Every text from a mail or the model goes through mdText.
+ */
+export function itemMarkdown(item: Pick<Item, "text" | "quote" | "thread_state" | "excerpt">): string {
+  return [
+    `## ${mdText(item.text)}`,
+    item.quote ? `**The mail says**\n\n${mdQuote(item.quote)}` : "",
+    item.thread_state ? `**Where the thread stands**\n\n${mdText(item.thread_state)}` : "",
+    item.excerpt ? `**From the mail**\n\n${mdQuote(item.excerpt)}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+/** A row of a list grouped by thread: `first` = the first row of its thread there. */
+export type Clustered = { item: Item; first: boolean };
+
+/**
+ * Rows of one thread next to each other, in the order the thread first appears (so the most
+ * urgent thread stays on top); the thread is named on its first row only.
+ */
+export function byThread(items: Item[]): Clustered[] {
+  const key = (i: Item) =>
+    i.conversation != null ? `c${i.conversation}` : hasMessage(i) ? `t${i.thread}` : `i${i.id}`;
+  const groups = new Map<string, Item[]>();
+  for (const i of items) groups.set(key(i), [...(groups.get(key(i)) ?? []), i]);
+  return [...groups.values()].flatMap((group) => group.map((item, n) => ({ item, first: n === 0 })));
+}
+
+/**
+ * The other open tasks and promises of the item's thread – what "Mark All in Thread Done" closes
+ * with it. Snoozed tasks stay out: the reader put them aside on purpose.
+ */
+export function threadSiblings(item: Item, state: Pick<State, "actions" | "promises"> | undefined): Item[] {
+  if (item.conversation == null || item.status !== "open" || !isClosable(item) || item.kind === "invite") return [];
+  return [...(state?.actions ?? []), ...(state?.promises ?? [])].filter(
+    (i) => i.id !== item.id && i.conversation === item.conversation && i.status === "open" && !isSnoozed(i),
+  );
+}
+
+/** One line for the menu bar: what is new today and what waits, nothing that is zero. */
+export function digestLine(
+  state: Pick<State, "actions" | "promises" | "invites" | "waiting"> | undefined,
+  today = new Date().toLocaleDateString("sv"),
+): string | null {
+  if (!state) return null;
+  const { todo, replied } = splitReplied(state.actions);
+  const created = (i: Item) => (i.created ? new Date(i.created).toLocaleDateString("sv") : "");
+  const late = state.waiting.filter((w) => w.late).length;
+  const parts: [number, string][] = [
+    [todo.filter((a) => created(a) === today).length, "new today"],
+    [todo.length, "to do"],
+    [replied.length, "replied"],
+    [state.invites.length, state.invites.length === 1 ? "invitation" : "invitations"],
+    [state.promises.length, state.promises.length === 1 ? "promise" : "promises"],
+    [late, late === 1 ? "late reply" : "late replies"],
+  ];
+  const line = parts.filter(([n]) => n > 0).map(([n, what]) => `${n} ${what}`);
+  return line.length ? line.join(" · ") : "Nothing open";
+}

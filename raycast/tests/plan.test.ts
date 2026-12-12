@@ -111,6 +111,7 @@ const ROWS: Step[][] = [
     { kind: "date" as const, due: "2026-12-10" },
   ].flatMap((over) => [itemSteps(item(over)), itemSteps(item({ ...over, link: null })), itemSteps(item({ ...over, ...loose }))]),
   itemSteps(promise()), itemSteps(promise({ status: "done" })), itemSteps(promise({ link: null })),
+  itemSteps(item({}), undefined, 2), itemSteps(promise(), undefined, 1),
   waitingSteps(waiting({ link: "message://1" })), waitingSteps(waiting()), waitingSteps(waiting({ person_id: null })),
   suggestionSteps(suggestion()), suggestionSteps(suggestion({ rule: "mute", address: null })),
   threadSteps({ link: "message://1", item: 5 }), threadSteps({ link: null, item: 5 }), threadSteps({ link: null, item: null }),
@@ -133,7 +134,7 @@ test("every row: there is a ↵, it is safe, and a key means the same everywhere
   }
   assert.deepEqual(Object.fromEntries(Object.entries(means).map(([key, acts]) => [key, [...acts].sort().join(" / ")])), {
     mail: "mail", draft: "draft", thread: "thread", calendar: "calendar", keep: "keep", snooze: "snooze", due: "due",
-    task: "task", dismiss: "decline / dismiss", person: "person",
+    task: "task", dismiss: "decline / dismiss", person: "person", all: "closeAll",
   });
   assert.deepEqual(Object.keys(means).sort(), Object.keys(KEYS).sort()); // no key of the table is unused
 });
@@ -159,4 +160,11 @@ test("what a change of status sends to the engine, and what its Undo sends", () 
   // an Undo is the engine's own way back, never a reopen; and it cannot be undone itself
   assert.equal(Object.values(COMMAND).some((c) => undoOf(c) === ("reopen" as string)), false);
   assert.deepEqual(["undo", "rewait", "snooze", "due", "task", ""].map(undoOf), [null, null, null, null, null, null]);
+});
+
+test("a thread with more open tasks: Mark All in Thread Done right after Mark Done, never ↵", () => {
+  assert.deepEqual(row(itemSteps(item({}), undefined, 2)).slice(0, 3), ["close", "closeAll ⇧⌘ENTER", "mail ⌘O"]);
+  assert.equal(titles(itemSteps(item({}), undefined, 2))[1], "Mark All 3 in Thread Done");
+  assert.ok(!row(itemSteps(item({ status: "done" }), undefined, 2)).some((s) => s.startsWith("closeAll")));
+  assert.ok(!row(itemSteps(item({ snoozed_until: "thread" }), undefined, 2)).some((s) => s.startsWith("closeAll")));
 });

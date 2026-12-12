@@ -1,7 +1,17 @@
 import { Icon } from "@raycast/api";
 import { CatchUp } from "./catchup";
 import { draft } from "./draft";
-import { Attendee, Item, Meeting, PersonThread, Suggestion, Waiting, personOf, ruleTarget } from "./lib";
+import {
+  Attendee,
+  Item,
+  Meeting,
+  PersonThread,
+  Suggestion,
+  Waiting,
+  personOf,
+  ruleTarget,
+  threadSiblings,
+} from "./lib";
 import { Mail } from "./mail";
 import { PrepView } from "./meetings";
 import { Entry, copyEntry } from "./panel";
@@ -28,6 +38,7 @@ import {
   declineRule,
   dismiss,
   makeTask,
+  markAllDone,
   markDone,
   reopen,
   stillOpen,
@@ -57,12 +68,15 @@ export const personEntry = (who: number | string, name: string, mail: Mail, hint
 export function itemEntries(item: Item, mail: Mail, leave?: () => void): Entry[] {
   const { run } = mail;
   const address = personOf(item) ?? "";
+  const siblings = threadSiblings(item, mail.data);
   const how = (act: ItemAct): How => {
     switch (act) {
       case "wake":
         return { icon: Icon.Sunrise, job: () => wake(run, item) };
       case "close":
         return { icon: Icon.CheckCircle, job: () => markDone(run, item) };
+      case "closeAll":
+        return { icon: Icon.CheckList, job: () => markAllDone(run, [item, ...siblings]) };
       case "reopen":
         return { icon: Icon.Undo, job: () => reopen(run, item) };
       case "mail":
@@ -89,7 +103,7 @@ export function itemEntries(item: Item, mail: Mail, leave?: () => void): Entry[]
         return copyEntry(item.text);
     }
   };
-  return entries(itemSteps(item, mail.person?.address), how);
+  return entries(itemSteps(item, mail.person?.address, siblings.length), how);
 }
 
 /** Rules made from an item: they change how its thread or sender is treated from now on. */

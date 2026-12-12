@@ -42,6 +42,9 @@ running under your macOS account is **not** something Mailroom defends against.
   the Catch Me Up view, so it cannot render as an image (which would be fetched from a foreign
   address), a link or HTML. Links in model output and in subjects and sender names are replaced
   by the host name (without `www.`, which Markdown would link again) and "(link in the e-mail)".
+- The detail pane shows a piece of the mail's text and the sentence a task is quoted from; both
+  are escaped line by line the same way. A quote is kept only when its words stand, in order, in
+  that mail or its attachment, so the model cannot put words into the mail's mouth there.
 - Mail links are percent-encoded `message://` URLs.
 
 **Commands**

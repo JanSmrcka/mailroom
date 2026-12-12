@@ -31,6 +31,12 @@ export type Item = {
   /** Subject without Re:/Fw:; "(no subject)" for an item that has no message. */
   thread: string;
   thread_state: string | null;
+  /** When the item was made (ISO). */
+  created?: string;
+  /** The sentence of the mail the task comes from – checked by the engine to stand in the mail. */
+  quote?: string | null;
+  /** A piece of the mail's text (around `quote` when there is one); null once the body is pruned. */
+  excerpt?: string | null;
 };
 
 export type Waiting = {

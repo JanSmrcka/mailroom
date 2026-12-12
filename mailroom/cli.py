@@ -171,6 +171,10 @@ def _command(cfg: dict, command: str, rest: list[str]):
         return directory.person(cfg, rest[0])
     if command == "restore":
         return print(f"Obnoveno ze zálohy {store.restore(rest[0] if rest else None)}")
+    if command in (*ui.STATUSES, "undo") and len(rest) > 1:
+        if not all(r.isascii() and r.isdigit() for r in rest):
+            raise SystemExit(f"{command} vyžaduje ID")
+        return ui.set_many(cfg, [int(r) for r in rest], command)
     number = _number(command, rest)
     if command == "draft":
         return drafts.draft_reply(cfg, number)

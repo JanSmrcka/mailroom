@@ -21,6 +21,7 @@ export type Shortcut = { modifiers: Keyboard.KeyModifier[]; key: Keyboard.KeyEqu
 //   ⇧⌘D Set Due Date…         – every open action
 //   ⌘T  Make It a Task        – an important or FYI note from a mail that has no task yet
 //   ⌘I  Show Everything with … – every row that leads to a person
+//   ⇧⌘↵ Mark All in Thread Done – an open task or promise whose thread has more of them
 // Raycast keeps some keys for itself and drops them from an extension without a word
 // (Keyboard.Shortcut.Reserved: ⌘P, ⌘, ⌘K, ⌘W, ⌘A, ⌘Q, ⇧⌘/ …) – tests/keys.test.ts checks the table.
 export type KeyName =
@@ -33,7 +34,8 @@ export type KeyName =
   | "snooze"
   | "due"
   | "task"
-  | "person";
+  | "person"
+  | "all";
 export const KEYS: Record<KeyName, Shortcut> = {
   mail: { modifiers: ["cmd"], key: "o" },
   draft: { modifiers: ["cmd"], key: "e" },
@@ -45,10 +47,15 @@ export const KEYS: Record<KeyName, Shortcut> = {
   due: { modifiers: ["cmd", "shift"], key: "d" },
   task: { modifiers: ["cmd"], key: "t" },
   person: { modifiers: ["cmd"], key: "i" },
+  all: { modifiers: ["cmd", "shift"], key: "enter" },
 };
 
-/** Keys of what is not about one row: ⌘R Check Mail Now, ⇧⌘, Show Status, ⌘Z Undo (in the toast). */
-export const SHARED_KEYS: Record<"check" | "status" | "undo", Shortcut> = {
+/**
+ * Keys of what is not about one row: ⌘R Check Mail Now, ⇧⌘, Show Status, ⌘Z Undo (in the toast),
+ * ⌘J Show / Hide Details.
+ */
+export const SHARED_KEYS: Record<"check" | "status" | "undo" | "detail", Shortcut> = {
+  detail: { modifiers: ["cmd"], key: "j" },
   check: { modifiers: ["cmd"], key: "r" },
   status: { modifiers: ["cmd", "shift"], key: "," },
   undo: { modifiers: ["cmd"], key: "z" },

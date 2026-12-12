@@ -71,6 +71,11 @@ export async function setStatus(
   await engine(command, String(id));
 }
 
+/** Done or undo for several items in one call: the engine checks them all before it changes any. */
+export async function setStatuses(ids: number[], command: "done" | "undo"): Promise<void> {
+  await engine(command, ...ids.map(String));
+}
+
 /**
  * Puts an open action aside until `when`: "YYYY-MM-DD" (that morning), "YYYY-MM-DDTHH:MM", or
  * "thread" (until a new message arrives in its thread). `wake` brings it back early.

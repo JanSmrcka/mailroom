@@ -9,11 +9,11 @@ import sqlite3
 
 from . import feedback, jobs, meetings, notes, services
 from .store import BY_PRIORITY, CLOSABLE, RUN_DAY, opened
-from .text import thread_title
+from .text import excerpt, thread_title
 
 ITEM_SQL = ("SELECT i.id, i.kind, i.text, i.due, COALESCE(i.priority, 'normal') AS priority, i.status, "
             f"i.status_at, i.closed_by, i.origin, i.replied_at, i.snoozed_until, i.kept_at, COALESCE(i.created_at, r.at) AS created, {RUN_DAY} AS day, m.sender, m.address, m.subject, "
-            "m.link, m.received, m.conversation, m.sent, t.state AS thread_state, "
+            "m.link, m.received, m.conversation, m.sent, t.state AS thread_state, i.quote, m.body, "
             # tasked = e-mail už úkol má (z poznámky pak úkol udělat nejde)
             "EXISTS (SELECT 1 FROM items a WHERE a.kind = 'action' AND a.message_id = i.message_id) AS tasked "
             "FROM items i JOIN runs r ON r.id = i.run_id LEFT JOIN messages m ON m.id = i.message_id "
@@ -69,6 +69,7 @@ def _items(db: sqlite3.Connection, where: str, *args) -> list[dict]:
     rows = [dict(r) for r in db.execute(ITEM_SQL + where, args)]
     for r in rows:
         r["thread"] = thread_title(r["subject"])
+        r["excerpt"] = excerpt(r.pop("body"), r["quote"])  # celé tělo by UI jen zbytečně neslo
     return rows
 
 
@@ -91,6 +92,25 @@ def set_status(cfg: dict, item_id: int, status: str) -> None:
                 feedback.forget(db, item_id)
             elif row["origin"] != "user":  # úkol, který jste si udělali sami, o modelu nic neříká
                 feedback.record(db, item_id, "action" if status == "done" else "other")
+
+
+def set_many(cfg: dict, item_ids: list[int], command: str) -> None:
+    """Stav (nebo „undo“) několika položek naráz – „hotové celé vlákno“. Nejdřív se ověří, že
+    všechny existují, ať se nezmění jen část; položky už v cílovém stavu se přeskočí, aby jejich
+    dřívější „undo“ zůstalo."""
+    with opened() as db:
+        rows = {r["id"]: r for r in db.execute(
+            f"SELECT id, status, undo FROM items WHERE kind IN {CLOSABLE} AND id IN ({','.join('?' * len(item_ids))})",
+            item_ids)}
+    missing = [i for i in item_ids if i not in rows]
+    if missing:
+        raise SystemExit(f"Úkol {missing[0]} neexistuje.")
+    for item_id in item_ids:
+        if command == "undo":
+            if rows[item_id]["undo"]:
+                undo(cfg, item_id)
+        elif rows[item_id]["status"] != STATUSES[command]:
+            set_status(cfg, item_id, STATUSES[command])
 
 
 def _remember(db: sqlite3.Connection, row) -> None:

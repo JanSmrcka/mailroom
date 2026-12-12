@@ -45,6 +45,7 @@ export const personStep = (name: string, hint?: string): Step<"person"> => ({
 export type ItemAct =
   | "wake"
   | "close"
+  | "closeAll"
   | "reopen"
   | "mail"
   | "draft"
@@ -61,15 +62,23 @@ export type ItemAct =
 /**
  * What can be done with an item, in the order of the keys (keys.ts); which of it applies says
  * `abilities` (a promise closes like a task, but is not snoozed or given a due date). `self` is the
- * address of the person whose view the row is in: it does not offer that person again.
+ * address of the person whose view the row is in: it does not offer that person again. `siblings`
+ * = how many other open tasks and promises its thread has (`threadSiblings`).
  */
-export function itemSteps(item: Item, self?: string): Step<ItemAct>[] {
+export function itemSteps(item: Item, self?: string, siblings = 0): Step<ItemAct>[] {
   const can = abilities(item);
   const address = personOf(item);
   const other = !!address && address.toLowerCase() !== self?.toLowerCase();
   const steps: (Step<ItemAct> | false)[] = [
     can.wake && { act: "wake", title: "Wake Now", hint: "back among the open tasks" },
     can.close && { act: "close", title: closeTitle(item) },
+    can.close &&
+      siblings > 0 && {
+        act: "closeAll",
+        title: `Mark All ${siblings + 1} in Thread Done`,
+        key: "all",
+        hint: "this one and the other open ones of its thread",
+      },
     can.reopen && { act: "reopen", title: "Reopen" },
     can.mail && MAIL,
     can.mail && {

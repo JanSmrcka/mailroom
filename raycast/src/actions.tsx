@@ -6,6 +6,7 @@ import {
   Launch,
   State,
   ago,
+  byThread,
   groupingChoice,
   hasRow,
   hasStarted,
@@ -19,6 +20,7 @@ import {
 } from "./lib";
 import { useMail } from "./mail";
 import { MeetingRow, PrepView } from "./meetings";
+import { Details } from "./panel";
 import { ItemRow, ProblemRow, SuggestionRow, WaitingRow } from "./rows";
 
 /**
@@ -82,6 +84,7 @@ export default function Command(props: LaunchProps<{ launchContext: Launch }>) {
   const mail = useMail();
   const { data } = mail;
   const [stored, setStored] = useCachedState<Grouping>("grouping", "type");
+  const [shown, setShown] = useCachedState("details", false);
   const select = useSelect(props.launchContext, data, mail.isLoading);
   usePrep(props.launchContext, mail.revalidate);
   const grouping = select.byType ? "type" : stored;
@@ -98,64 +101,70 @@ export default function Command(props: LaunchProps<{ launchContext: Launch }>) {
   const meetings = (data?.meetings ?? []).filter((m) => m.actions.length || m.waiting.length);
   const items = (list: typeof todo | undefined, showThread = true) =>
     list?.map((i) => <ItemRow key={i.id} item={i} mail={mail} showThread={showThread} />);
+  // the tasks of one thread next to each other, the thread named once
+  const clustered = (list: typeof todo | undefined) =>
+    byThread(list ?? []).map(({ item, first }) => <ItemRow key={item.id} item={item} mail={mail} showThread={first} />);
 
   return (
-    <List
-      isLoading={mail.isLoading}
-      searchBarPlaceholder={`Mailroom · checked ${ago(data?.health.last_run ?? null)}`}
-      searchBarAccessory={
-        <List.Dropdown tooltip="Group by" value={grouping} onChange={group}>
-          <List.Dropdown.Item title="By Type" value="type" icon={Icon.List} />
-          <List.Dropdown.Item title="By Conversation" value="conversation" icon={Icon.Bubble} />
-        </List.Dropdown>
-      }
-      {...select.list}
-    >
-      <List.Section title="Problems">
-        {problems.map((p) => (
-          <ProblemRow key={p} problem={p} mail={mail} />
-        ))}
-      </List.Section>
-      <List.Section title="Suggestions" subtitle="rules offered because you keep saying Not a Task">
-        {data?.suggestions?.map((s) => (
-          <SuggestionRow key={s.key} suggestion={s} mail={mail} />
-        ))}
-      </List.Section>
-      {grouping === "conversation" ? (
-        // only the open actions of the main state say which of them are stale
-        threads(withStale(data?.recent ?? [], data?.actions)).map((t) => (
-          <List.Section key={t.key} title={t.title} subtitle={t.state ?? undefined}>
-            {items(t.items, false)}
-          </List.Section>
-        ))
-      ) : (
-        <>
-          <List.Section title="Action required">{items(todo)}</List.Section>
-          <List.Section title="Replied – done?" subtitle="you answered in the thread; still open until you say so">
-            {items(replied)}
-          </List.Section>
-          <List.Section title="I promised" subtitle="in mail you sent; open until you say so">
-            {items(data?.promises)}
-          </List.Section>
-          <List.Section title="Invitations awaiting your response">{items(data?.invites)}</List.Section>
-          <List.Section title="Waiting for reply">
-            {data?.waiting.map((w) => (
-              <WaitingRow key={`w${w.id}`} waiting={w} mail={mail} />
-            ))}
-          </List.Section>
-          <List.Section title="Before your meetings">
-            {meetings.map((m) => (
-              <MeetingRow key={m.key} meeting={m} mail={mail} />
-            ))}
-          </List.Section>
-          <List.Section title="Upcoming">{items(data?.upcoming)}</List.Section>
-          <List.Section title="Important · last 2 days">{items(data?.important)}</List.Section>
-          <List.Section title="Snoozed" subtitle="they come back by themselves; ↵ wakes one now">
-            {items(data?.snoozed)}
-          </List.Section>
-          <List.Section title="Recently closed">{items(data?.done)}</List.Section>
-        </>
-      )}
-    </List>
+    <Details.Provider value={{ shown, toggle: () => setShown(!shown) }}>
+      <List
+        isLoading={mail.isLoading}
+        isShowingDetail={shown}
+        searchBarPlaceholder={`Mailroom · checked ${ago(data?.health.last_run ?? null)}`}
+        searchBarAccessory={
+          <List.Dropdown tooltip="Group by" value={grouping} onChange={group}>
+            <List.Dropdown.Item title="By Type" value="type" icon={Icon.List} />
+            <List.Dropdown.Item title="By Conversation" value="conversation" icon={Icon.Bubble} />
+          </List.Dropdown>
+        }
+        {...select.list}
+      >
+        <List.Section title="Problems">
+          {problems.map((p) => (
+            <ProblemRow key={p} problem={p} mail={mail} />
+          ))}
+        </List.Section>
+        <List.Section title="Suggestions" subtitle="rules offered because you keep saying Not a Task">
+          {data?.suggestions?.map((s) => (
+            <SuggestionRow key={s.key} suggestion={s} mail={mail} />
+          ))}
+        </List.Section>
+        {grouping === "conversation" ? (
+          // only the open actions of the main state say which of them are stale
+          threads(withStale(data?.recent ?? [], data?.actions)).map((t) => (
+            <List.Section key={t.key} title={t.title} subtitle={t.state ?? undefined}>
+              {items(t.items, false)}
+            </List.Section>
+          ))
+        ) : (
+          <>
+            <List.Section title="Action required">{clustered(todo)}</List.Section>
+            <List.Section title="Replied – done?" subtitle="you answered in the thread; still open until you say so">
+              {clustered(replied)}
+            </List.Section>
+            <List.Section title="I promised" subtitle="in mail you sent; open until you say so">
+              {clustered(data?.promises)}
+            </List.Section>
+            <List.Section title="Invitations awaiting your response">{items(data?.invites)}</List.Section>
+            <List.Section title="Waiting for reply">
+              {data?.waiting.map((w) => (
+                <WaitingRow key={`w${w.id}`} waiting={w} mail={mail} />
+              ))}
+            </List.Section>
+            <List.Section title="Before your meetings">
+              {meetings.map((m) => (
+                <MeetingRow key={m.key} meeting={m} mail={mail} />
+              ))}
+            </List.Section>
+            <List.Section title="Upcoming">{items(data?.upcoming)}</List.Section>
+            <List.Section title="Important · last 2 days">{items(data?.important)}</List.Section>
+            <List.Section title="Snoozed" subtitle="they come back by themselves; ↵ wakes one now">
+              {items(data?.snoozed)}
+            </List.Section>
+            <List.Section title="Recently closed">{items(data?.done)}</List.Section>
+          </>
+        )}
+      </List>
+    </Details.Provider>
   );
 }

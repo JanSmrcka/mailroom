@@ -1,10 +1,11 @@
 import { Color, Icon, List } from "@raycast/api";
+import { useContext } from "react";
 import { useCachedPromise } from "@raycast/utils";
 import { attendeeEntries, meetingEntries } from "./entries";
 import { Attendee, Meeting, MeetingPrep, keywords, loadMeeting, until, withStale } from "./lib";
 import { Mail, shownInView, useMail } from "./mail";
-import { RowActions } from "./panel";
-import { ItemRow, ProblemRow, ThreadRow, WaitingRow } from "./rows";
+import { Details, RowActions } from "./panel";
+import { ItemRow, ProblemRow, ThreadRow, WaitingRow, textDetail } from "./rows";
 
 /** Someone who comes to the meeting; ↵ shows everything with them – or copies the name of someone unknown. */
 function AttendeeRow({ attendee: a, mail }: { attendee: Attendee; mail: Mail }) {
@@ -90,16 +91,19 @@ export function PrepView(props: { meetingKey: string; title?: string; initial?: 
 
 /** A meeting with the people in it; ↵ shows the preparation for it – until it starts. */
 export function MeetingRow({ meeting: m, mail }: { meeting: Meeting; mail: Mail }) {
+  const details = useContext(Details).shown;
+  const open = [
+    m.actions.length ? `${m.actions.length} open` : "",
+    m.waiting.length ? `waiting on ${m.waiting.length}` : "",
+  ];
   return (
     <List.Item
       icon={{ source: Icon.TwoPeople, tintColor: Color.Blue }}
       title={{ value: m.title, tooltip: m.attendees.join(", ") }}
-      subtitle={until(m.start)}
+      subtitle={details ? undefined : until(m.start)}
       keywords={keywords(m.title, ...m.attendees)}
-      accessories={[
-        ...(m.actions.length ? [{ tag: `${m.actions.length} open` }] : []),
-        ...(m.waiting.length ? [{ tag: `waiting on ${m.waiting.length}` }] : []),
-      ]}
+      detail={textDetail(m.title, until(m.start), m.attendees.join(", "), open.filter(Boolean).join(" · "))}
+      accessories={details ? undefined : open.filter(Boolean).map((tag) => ({ tag }))}
       actions={<RowActions title={m.title} entries={meetingEntries(m, mail)} mail={mail} />}
     />
   );

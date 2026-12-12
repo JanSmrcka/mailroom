@@ -227,10 +227,13 @@ All state is in `~/.config/mailroom/` (or `$XDG_CONFIG_HOME/mailroom`): `config.
 ### Raycast
 
 - **Mailroom Menu Bar** – count of open tasks and invitations (red when something is overdue or high
-  priority), tasks you already replied to, the next meeting, waiting for reply, Check Mail Now.
+  priority), a one-line digest ("2 new today · 5 to do · 1 late reply"), tasks you already replied
+  to, the next meeting, waiting for reply, Check Mail Now.
 - **Mail Actions** – everything in one list, grouped By Type or By Conversation: problems, suggested
   rules, tasks, "Replied – done?", "I promised", invitations, waiting, meetings, upcoming dates,
-  important mail, snoozed and recently closed items.
+  important mail, snoozed and recently closed items. Tasks of one thread stand together, the thread
+  named once. ⌘J shows a detail pane: the whole task, the sentence of the mail it comes from
+  (checked to really be in the mail), where the thread stands and a piece of the mail.
 - **Mail People** – the people you write with, those with something open first; Enter shows
   everything with one person.
 - **Mailroom Status** – state of the agent, Ollama, the model and backups; start/stop Ollama, unload
@@ -252,6 +255,8 @@ The same key does the same thing on every row:
 | ⇧⌘D | Set Due Date… | open tasks |
 | ⌘T | Make It a Task | important or FYI notes from a mail without a task |
 | ⌘I | Show Everything with … | rows that lead to a person |
+| ⇧⌘↵ | Mark All in Thread Done | an open task or promise whose thread has more of them |
+| ⌘J | Show / Hide Details | Mail Actions |
 | ⌘R | Check Mail Now | everywhere |
 | ⇧⌘, | Show Status | everywhere |
 | ⌘Z | Undo the last change | in the confirmation toast |
