@@ -417,12 +417,28 @@ class AtRest(StoreCase):
 
     def test_settings_that_make_no_sense_are_refused(self):
         for bad in ({"ollama_url": "file:///etc/passwd"}, {"body_retention_days": "30"}, {"backup_keep": -1},
-                    {"digest_hour": True}):
+                    {"digest_hour": True}, {"folders": "Inbox"}, {"folders": None}, {"notify": "none"},
+                    {"notify": 1}, {"notify": None}):
             config.config_file().write_text(json.dumps(bad))
             with self.assertRaises(SystemExit, msg=bad):
                 config.load_config()
         config.config_file().write_text(json.dumps({"body_retention_days": None, "digest_hour": None}))
         self.assertIsNone(config.load_config()["body_retention_days"])
+        for good in ({"folders": "all"}, {"notify": "off"}, {"notify": True}, {"notify": False}):
+            config.config_file().write_text(json.dumps(good))
+            self.assertEqual({key: config.load_config()[key] for key in good}, good)
+
+    def test_unknown_keys_are_reported_on_stderr(self):
+        config.config_file().write_text(json.dumps({"modle": "x", "model": "y", "notfy": "off"}))
+        with contextlib.redirect_stderr(io.StringIO()) as err, contextlib.redirect_stdout(io.StringIO()) as out:
+            cfg = config.load_config()
+        self.assertEqual(cfg["model"], "y")
+        self.assertIn("„modle“, „notfy“", err.getvalue())
+        self.assertEqual(out.getvalue(), "")
+        config.config_file().write_text(json.dumps({"model": "y"}))
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            config.load_config()
+        self.assertEqual(err.getvalue(), "")
 
 
 if __name__ == "__main__":

@@ -61,6 +61,9 @@ trade speed and memory against how much of each mail the model sees; batches ada
 | `stale_days` | `14` | Days without movement before an open task asks whether it is still relevant. |
 | `review` | `{"weekday": 5, "hour": 14}` | When the weekly review note is written (1 = Monday); `null` = off. |
 
+A value that makes no sense stops the run with a message saying which key is wrong. A key that is not
+in this table (a typo, say) is ignored, and every run warns about it on stderr (the agent's log).
+
 ## Where state is kept
 
 All state is in `~/.config/mailroom/` (or `$XDG_CONFIG_HOME/mailroom`): `config.json`, `context.md`,

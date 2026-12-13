@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from pathlib import Path
 
 # Everything the app remembers lives here. Paths are derived on every call, so redirecting
@@ -88,6 +89,8 @@ NUMBERS = ("num_ctx", "max_body_chars", "waiting_days", "attachment_chars", "inv
            "lookback_hours", "model_gap_minutes", "stale_days")
 OPTIONAL_NUMBERS = ("body_retention_days", "backup_keep", "digest_hour", "meeting_prep_minutes")  # null = off
 LISTS = ("bulk_recipients", "ignore", "accounts_off", "mcp_accounts")
+# keys with a fixed set of values; notify also takes the booleans of older versions (true = all, false = off)
+CHOICES = {"folders": ("inbox", "all"), "notify": ("actions", "all", "off")}
 
 
 def private_dir(path: Path) -> None:
@@ -147,6 +150,10 @@ def load_config() -> dict:
         raise SystemExit(f"Konfigurace {path} nejde načíst: {e}")
     if not isinstance(data, dict):
         raise SystemExit(f"Konfigurace {path} musí být objekt JSON ({{ … }}).")
+    unknown = sorted(set(data) - set(DEFAULT_CONFIG))
+    if unknown:  # a typo would otherwise silently leave the default in place
+        print(f"Konfigurace {path}: neznámé klíče {', '.join(f'„{k}“' for k in unknown)} – nepoužijí se.",
+              file=sys.stderr)
     cfg = {**DEFAULT_CONFIG, **data}
     for key in LISTS:
         cfg[key] = [cfg[key]] if isinstance(cfg[key], str) else cfg[key]
@@ -156,8 +163,13 @@ def load_config() -> dict:
         if isinstance(cfg[key], bool) or not isinstance(cfg[key], (int, float)) or cfg[key] < 0:
             raise SystemExit(f"Konfigurace {path}: „{key}“ musí být nezáporné číslo.")
     for key in OPTIONAL_NUMBERS:
-        if cfg[key] is not None and (isinstance(cfg[key], bool) or not isinstance(cfg[key], (int, float)) or cfg[key] < 0):
+        if cfg[key] is not None and (isinstance(cfg[key], bool) or not isinstance(cfg[key], (int, float))
+                                     or cfg[key] < 0):
             raise SystemExit(f"Konfigurace {path}: „{key}“ musí být nezáporné číslo nebo null.")
+    if cfg["folders"] not in CHOICES["folders"]:
+        raise SystemExit(f"Konfigurace {path}: „folders“ je \"inbox\" (jen doručená pošta) nebo \"all\".")
+    if not (isinstance(cfg["notify"], bool) or cfg["notify"] in CHOICES["notify"]):
+        raise SystemExit(f"Konfigurace {path}: „notify“ je \"actions\", \"all\" nebo \"off\".")
     review = cfg["review"]
 
     def within(value, low: int, high: int) -> bool:
@@ -173,7 +185,8 @@ def load_config() -> dict:
         raise SystemExit(f"Konfigurace {path}: „ollama_url“ musí začínat http:// nebo https://.")
     plan = cfg["schedule"]
     timed = isinstance(plan, dict) and within(plan.get("hour"), 0, 23) and within(plan.get("minute"), 0, 59) \
-        and isinstance(plan.get("weekdays"), list) and plan["weekdays"] and all(within(d, 1, 7) for d in plan["weekdays"])
+        and isinstance(plan.get("weekdays"), list) and plan["weekdays"] \
+        and all(within(d, 1, 7) for d in plan["weekdays"])
     every = isinstance(plan, dict) and isinstance(plan.get("every_minutes"), (int, float)) \
         and not isinstance(plan.get("every_minutes"), bool) and plan["every_minutes"] > 0
     if not (every or timed):
