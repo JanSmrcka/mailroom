@@ -1,12 +1,16 @@
-import { Icon, MenuBarExtra, open, showHUD } from "@raycast/api";
-import { Item, addToCalendar, itemIcon, oneLine, setStatus, short, snoozedUntil } from "./lib";
+import { Icon, Image, MenuBarExtra, open, showHUD } from "@raycast/api";
+import { ReactNode } from "react";
+import { draft } from "./draft";
+import { Item, addToCalendar, isPromise, itemIcon, oneLine, setStatus, short, snoozedUntil } from "./lib";
+import { Step, itemSteps } from "./plan";
 
 // The quiet sections of the menu bar – what is not counted in the badge: promises, snoozed tasks
 // and upcoming dates. The menu only says they exist; promises can be closed from it.
+// Also what every submenu of a row is made of: a few of the row's steps from plan.ts.
 
 export type Verb = Parameters<typeof setStatus>[1];
 /** A change of state made from the menu (see `act` in menu.tsx); with a `label` it can be undone. */
-type Act = (command: Verb, id: number, label?: string) => () => Promise<void>;
+export type Act = (command: Verb, id: number, label?: string) => () => Promise<void>;
 
 // No window here, so everything is reported with a HUD.
 export const hud = (title: string, message?: string | null) =>
@@ -16,36 +20,96 @@ export const failed = (what: string, e: unknown) => hud(what, (e as Error).messa
 
 export const go = (url: string) => () => open(url).catch((e) => failed("Could not open it", e));
 
-const mail = (item: Item) =>
-  item.link && <MenuBarExtra.Item title="Open in Mail" icon={Icon.Envelope} onAction={go(item.link)} />;
+/** The steps of plan.ts a menu can offer; the rest (forms, model summaries, people) need a window. */
+export type MenuAct = "wake" | "close" | "mail" | "draft" | "calendar" | "keep" | "dismiss";
+
+const MENU_ICON: Record<MenuAct, Icon> = {
+  wake: Icon.Sunrise,
+  close: Icon.CheckCircle,
+  mail: Icon.Envelope,
+  draft: Icon.Pencil,
+  calendar: Icon.Plus,
+  keep: Icon.Circle,
+  dismiss: Icon.XMarkCircle,
+};
+
+/** `acts` of a row's steps as menu items – in the plan's order and with its titles. */
+export function menuSteps<A extends MenuAct>(steps: Step[], acts: readonly A[], job: (act: A) => () => unknown) {
+  return steps
+    .filter((s): s is Step<A> => (acts as readonly string[]).includes(s.act))
+    .map((s) => <MenuBarExtra.Item key={s.act} title={s.title} icon={MENU_ICON[s.act]} onAction={job(s.act)} />);
+}
+
+/** What the menu's Undo says after closing or dismissing an item: "Done · Send the offer". */
+function undoLabel(item: Item, act: "close" | "dismiss"): string {
+  const invite = item.kind === "invite";
+  const what =
+    act === "close"
+      ? invite
+        ? "Responded"
+        : "Done"
+      : invite
+        ? "Ignored"
+        : isPromise(item)
+          ? "Not a promise"
+          : "Not a task";
+  return `${what} · ${short(item.text, 40)}`;
+}
+
+/** An item's submenu: `acts` of what its rows offer (plan.ts), then `children` (what is known about it). */
+export function ItemSubmenu(props: {
+  item: Item;
+  title: string;
+  acts: readonly MenuAct[];
+  act: Act;
+  icon?: Image.ImageLike;
+  children?: ReactNode;
+}) {
+  const { item, act } = props;
+  const job = (step: MenuAct) => {
+    switch (step) {
+      case "wake":
+        return act("wake", item.id);
+      case "close":
+        return act("done", item.id, undoLabel(item, step));
+      case "mail":
+        return go(item.link ?? ""); // the plan offers it only with a link
+      case "draft":
+        return () => draft("draft", item.id, false);
+      case "calendar":
+        return () => addToCalendar(item).catch((e) => failed("Could not add to Calendar", e));
+      case "keep":
+        return act("keep", item.id);
+      case "dismiss":
+        return act("dismiss", item.id, undoLabel(item, step));
+    }
+  };
+  return (
+    <MenuBarExtra.Submenu title={props.title} icon={props.icon ?? itemIcon(item)}>
+      {menuSteps(itemSteps(item), props.acts, job)}
+      {props.children}
+    </MenuBarExtra.Submenu>
+  );
+}
 
 /** What the reader promised in sent mail. */
 export const promised = (items: Item[] | undefined, act: Act) =>
   !!items?.length && (
     <MenuBarExtra.Section title="I promised">
       {items.map((p) => (
-        <MenuBarExtra.Submenu
+        <ItemSubmenu
           key={p.id}
+          item={p}
           title={`${short(p.text, 45)}${p.due ? ` · ${p.due.slice(5)}` : ""}`}
-          icon={itemIcon(p)}
+          acts={["close", "mail", "dismiss"]}
+          act={act}
         >
-          <MenuBarExtra.Item
-            title="Mark Done"
-            icon={Icon.CheckCircle}
-            onAction={act("done", p.id, `Done · ${short(p.text, 40)}`)}
-          />
-          {mail(p)}
-          <MenuBarExtra.Item
-            title="Not a Promise"
-            icon={Icon.XMarkCircle}
-            onAction={act("dismiss", p.id, `Not a promise · ${short(p.text, 40)}`)}
-          />
           {p.sender && (
             <MenuBarExtra.Section>
               <MenuBarExtra.Item title={short(p.sender, 50)} icon={Icon.Person} />
             </MenuBarExtra.Section>
           )}
-        </MenuBarExtra.Submenu>
+        </ItemSubmenu>
       ))}
     </MenuBarExtra.Section>
   );
@@ -55,30 +119,29 @@ export const snoozed = (items: Item[] | undefined, act: Act) =>
   !!items?.length && (
     <MenuBarExtra.Section title="Snoozed">
       {items.map((s) => (
-        <MenuBarExtra.Submenu
+        <ItemSubmenu
           key={s.id}
+          item={s}
           title={`${short(s.text, 45)} · ${snoozedUntil(s.snoozed_until ?? "")}`}
-          icon={itemIcon(s)}
-        >
-          <MenuBarExtra.Item title="Wake Now" icon={Icon.Sunrise} onAction={act("wake", s.id)} />
-          {mail(s)}
-        </MenuBarExtra.Submenu>
+          acts={["wake", "mail"]}
+          act={act}
+        />
       ))}
     </MenuBarExtra.Section>
   );
 
-export const upcoming = (items: Item[] | undefined) =>
+export const upcoming = (items: Item[] | undefined, act: Act) =>
   !!items?.length && (
     <MenuBarExtra.Section title="Upcoming">
       {items.slice(0, 8).map((d) => (
-        <MenuBarExtra.Submenu key={d.id} title={`${d.due?.slice(5)}  ${short(d.text, 55)}`} icon={Icon.Calendar}>
-          <MenuBarExtra.Item
-            title="Add to Calendar"
-            icon={Icon.Plus}
-            onAction={() => addToCalendar(d).catch((e) => failed("Could not add to Calendar", e))}
-          />
-          {mail(d)}
-        </MenuBarExtra.Submenu>
+        <ItemSubmenu
+          key={d.id}
+          item={d}
+          title={`${d.due?.slice(5)}  ${short(d.text, 55)}`}
+          icon={Icon.Calendar}
+          acts={["calendar", "mail"]}
+          act={act}
+        />
       ))}
     </MenuBarExtra.Section>
   );
