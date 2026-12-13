@@ -1,8 +1,8 @@
 """The quote the model backs a task with, and the e-mail excerpt for the detail in the UI."""
 import unittest
 
-from helpers import StoreCase, action, mail
-from mailroom import cli, services, ui
+from helpers import TODAY, StoreCase, action, mail
+from mailroom import cli, notes, services, ui
 from mailroom.text import excerpt, find_quote
 
 BODY = ("Hi Bob,\n\nthanks for the update.\n\n\n\nCould you please send the signed contract\nto Petr by Friday?\n\n"
@@ -63,6 +63,16 @@ class ManyAtOnce(StoreCase):
         with self.assertRaises(SystemExit):
             cli._command(self.cfg, "done", ["1", "99"])
         self.assertEqual(self.items("status"), [("open",)])
+        self.assertEqual(self.items("undo"), [(None,)])
+
+    def test_note_of_the_day_is_written_once_for_the_whole_thread(self):
+        self.save([mail(1), mail(2, minutes=1)], action_items=[action(1, "Deploy"), action(2, "Tag the release")])
+        exported = []
+        export = notes.export_day
+        self.patch(notes, "export_day", lambda db, cfg, day: exported.append(day) or export(db, cfg, day))
+        cli._command(self.cfg, "done", ["1", "2"])
+        self.assertEqual(exported, [TODAY])
+        self.assertIn("- [x] Tag the release", self.note())
 
 
 class Excerpt(unittest.TestCase):

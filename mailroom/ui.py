@@ -136,33 +136,41 @@ def set_status(cfg: dict, item_id: int, status: str) -> None:
     now = dt.datetime.now().astimezone().isoformat()
     with _task(cfg, item_id) as (db, row):
         with db:
-            _remember(db, row)
-            db.execute("UPDATE items SET status = ?, status_at = ?, closed_by = 'user', replied_at = NULL, "
-                       "snoozed_until = NULL, kept_at = ? WHERE id = ?",
-                       (status, now, now if status == "open" else row["kept_at"], item_id))
-            if status == "open":
-                feedback.forget(db, item_id)
-            elif row["origin"] != "user":  # a task you made yourself says nothing about the model
-                feedback.record(db, item_id, "action" if status == "done" else "other")
+            _set_status(db, row, status, now)
+
+
+def _set_status(db: sqlite3.Connection, row, status: str, now: str) -> None:
+    """set_status on a row from _task. The caller holds the transaction."""
+    _remember(db, row)
+    db.execute("UPDATE items SET status = ?, status_at = ?, closed_by = 'user', replied_at = NULL, "
+               "snoozed_until = NULL, kept_at = ? WHERE id = ?",
+               (status, now, now if status == "open" else row["kept_at"], row["id"]))
+    if status == "open":
+        feedback.forget(db, row["id"])
+    elif row["origin"] != "user":  # a task you made yourself says nothing about the model
+        feedback.record(db, row["id"], "action" if status == "done" else "other")
 
 
 def set_many(cfg: dict, item_ids: list[int], command: str) -> None:
-    """Status (or "undo") of several items at once – "whole thread done". First checks that
-    all of them exist, so that not just a part changes; items already in the target status are skipped
-    so their earlier "undo" stays."""
+    """Status (or "undo") of several items at once – "whole thread done". One transaction: when any of
+    them does not exist, nothing changes. Items already in the target status are skipped so their earlier
+    "undo" stays. The note of each affected day is regenerated once, at the end."""
+    now = dt.datetime.now().astimezone().isoformat()
+    days = set()
     with opened() as db:
-        rows = {r["id"]: r for r in db.execute(
-            f"SELECT id, status, undo FROM items WHERE kind IN {CLOSABLE} AND id IN ({','.join('?' * len(item_ids))})",
-            item_ids)}
-    missing = [i for i in item_ids if i not in rows]
-    if missing:
-        raise SystemExit(f"Úkol {missing[0]} neexistuje.")
-    for item_id in item_ids:
-        if command == "undo":
-            if rows[item_id]["undo"]:
-                undo(cfg, item_id)
-        elif rows[item_id]["status"] != STATUSES[command]:
-            set_status(cfg, item_id, STATUSES[command])
+        notes.import_notes(db, cfg)
+        with db:
+            for item_id in item_ids:
+                with _task(cfg, item_id, db=db) as (_, row):
+                    if command == "undo" and row["undo"]:
+                        _undo(db, row)
+                    elif command != "undo" and row["status"] != STATUSES[command]:
+                        _set_status(db, row, STATUSES[command], now)
+                    else:
+                        continue
+                    days.add(row["day"])
+        for day in sorted(days):
+            notes.export_day(db, cfg, day)
 
 
 def _remember(db: sqlite3.Connection, row) -> None:
@@ -178,15 +186,20 @@ def undo(cfg: dict, item_id: int) -> None:
     with _task(cfg, item_id) as (db, row):
         if not row["undo"]:
             raise SystemExit("U této položky není co vracet.")
-        before = json.loads(row["undo"])
         with db:
-            db.execute(f"UPDATE items SET {', '.join(f'{key} = ?' for key in UNDOABLE)}, undo = NULL WHERE id = ?",
-                       [before.get(key) for key in UNDOABLE] + [item_id])
-            db.execute("DELETE FROM feedback WHERE item_id = ?", (item_id,))
-            if before.get("feedback"):
-                verdict = before["feedback"]
-                db.execute(f"INSERT INTO feedback ({', '.join(verdict)}) VALUES ({', '.join('?' * len(verdict))})",
-                           list(verdict.values()))
+            _undo(db, row)
+
+
+def _undo(db: sqlite3.Connection, row) -> None:
+    """undo on a row from _task that has something to undo. The caller holds the transaction."""
+    before = json.loads(row["undo"])
+    db.execute(f"UPDATE items SET {', '.join(f'{key} = ?' for key in UNDOABLE)}, undo = NULL WHERE id = ?",
+               [before.get(key) for key in UNDOABLE] + [row["id"]])
+    db.execute("DELETE FROM feedback WHERE item_id = ?", (row["id"],))
+    if before.get("feedback"):
+        verdict = before["feedback"]
+        db.execute(f"INSERT INTO feedback ({', '.join(verdict)}) VALUES ({', '.join('?' * len(verdict))})",
+                   list(verdict.values()))
 
 
 def keep(cfg: dict, item_id: int) -> None:
@@ -201,17 +214,23 @@ def keep(cfg: dict, item_id: int) -> None:
 
 
 @contextlib.contextmanager
-def _task(cfg: dict, item_id: int, kinds: tuple = ("action", "invite", "promise")):
-    """Task (or invitation) to edit: takes over ticks from the notes, yields (database, row)
-    and after the edit regenerates the note of its day."""
-    with opened() as db:
-        notes.import_notes(db, cfg)
-        row = db.execute(f"SELECT i.*, {RUN_DAY} AS day FROM items i JOIN runs r ON r.id = i.run_id WHERE i.id = ? "
-                         f"AND i.kind IN ({','.join('?' * len(kinds))})", (item_id, *kinds)).fetchone()
-        if not row:
-            raise SystemExit(f"Úkol {item_id} neexistuje.")
-        yield db, row
-        notes.export_day(db, cfg, row["day"])
+def _task(cfg: dict, item_id: int, kinds: tuple = ("action", "invite", "promise"),
+          db: sqlite3.Connection | None = None):
+    """Task (or invitation) to edit: yields (database, row). On its own it opens the database, takes over
+    ticks from the notes first and regenerates the note of the item's day after the edit. Given an open `db`
+    (several items in one transaction), the notes are left to the caller."""
+    if db is None:
+        with opened() as db:
+            notes.import_notes(db, cfg)
+            with _task(cfg, item_id, kinds, db) as (_, row):
+                yield db, row
+            notes.export_day(db, cfg, row["day"])
+        return
+    row = db.execute(f"SELECT i.*, {RUN_DAY} AS day FROM items i JOIN runs r ON r.id = i.run_id WHERE i.id = ? "
+                     f"AND i.kind IN ({','.join('?' * len(kinds))})", (item_id, *kinds)).fetchone()
+    if not row:
+        raise SystemExit(f"Úkol {item_id} neexistuje.")
+    yield db, row
 
 
 def snooze(cfg: dict, item_id: int, until: str) -> None:
