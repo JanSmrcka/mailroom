@@ -102,7 +102,7 @@ def _hours(text: str) -> float:
 def _parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description="Shrnutí pošty z Apple Mail lokálním modelem.", allow_abbrev=False)
     ap.add_argument("command", nargs="?", default="run", choices=COMMANDS,
-                    help="run (výchozí) | items = stav jako JSON | done/reopen/dismiss ID | unwait ID | "
+                    help="run (výchozí) | items = stav jako JSON | run-status | done/reopen/dismiss ID | unwait ID | "
                          "draft ID | followup ID_ČEKÁNÍ | catchup ID [force] | rule mute|fyi|high ID | "
                          "rule remove ID_PRAVIDLA | agent start|stop | ollama start|stop|unload")
     ap.add_argument("args", nargs="*", help="ID položky / akce podle příkazu")

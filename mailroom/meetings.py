@@ -19,19 +19,21 @@ CANCELLED = 3            # CalendarItem.status of a cancelled meeting
 REREAD = dt.timedelta(minutes=10)  # the calendar is read again at the latest after this, even unchanged
 
 
-def current(db: sqlite3.Connection, now: dt.datetime, hours: float) -> tuple[list[dict] | None, bool]:
-    """Upcoming meetings for the agent's every-minute check, and whether they were just read from
-    Calendar. Calendar is read only when its files changed or REREAD has passed; otherwise the
-    meetings stored at the last read are used. None = the calendar can't be read now."""
+def current(db: sqlite3.Connection, now: dt.datetime, hours: float) -> list[dict] | None:
+    """Upcoming meetings for the agent's every-minute check, kept in the store. Calendar is read only
+    when its files changed or REREAD has passed; otherwise the meetings stored at the last read are
+    used. None = the calendar can't be read now (what is stored stays)."""
     stamp, last = _calendar_stamp(), json.loads(get_meta(db, "calendar_read") or "{}")
     if stamp is not None and last.get("stamp") == stamp \
             and now - dt.datetime.fromisoformat(last["at"]) < REREAD:
-        return _stored_within(db, now, hours), False
+        return _stored_within(db, now, hours)
     found = upcoming_meetings(now, hours)
-    if found is not None and stamp is not None:
-        with db:
-            set_meta(db, "calendar_read", json.dumps({"stamp": stamp, "at": now.isoformat()}))
-    return found, True
+    if found is not None:
+        _remember(db, found)
+        if stamp is not None:  # only after the meetings are stored: a failure in between reads again
+            with db:
+                set_meta(db, "calendar_read", json.dumps({"stamp": stamp, "at": now.isoformat()}))
+    return found
 
 
 def _calendar_stamp() -> float | None:
@@ -117,12 +119,12 @@ def related_items(db: sqlite3.Connection, attendees: list[dict], off: str = "[]"
 
 
 def prep_meetings(db: sqlite3.Connection, cfg: dict, now: dt.datetime, meetings: list[dict] | None,
-                  fresh: bool = True) -> None:
+                  remember: bool = True) -> None:
     """Stores upcoming meetings for the UI and shortly before a meeting notifies what is pending with
     attendees. Notifies once; while there is nothing to say, retries each run until the meeting starts."""
     if meetings is None:
         return  # calendar can't be read: leave what we know from before
-    if fresh:  # meetings taken from the store are already there
+    if remember:  # meetings from current() are stored already
         _remember(db, meetings)
     minutes = cfg.get("meeting_prep_minutes")
     for m in meetings:

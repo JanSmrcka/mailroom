@@ -61,7 +61,7 @@ def wake(db: sqlite3.Connection, cfg: dict, now: dt.datetime) -> set[str]:
 def upkeep(db: sqlite3.Connection, cfg: dict, now: dt.datetime) -> None:
     """What happens after every regular run: notifications (meeting, long wait, stale tasks), morning
     digest, weekly review, cleanup and backup."""
-    meetings.prep_meetings(db, cfg, now, *meetings.current(db, now, MEETING_HOURS))
+    meetings.prep_meetings(db, cfg, now, meetings.current(db, now, MEETING_HOURS), remember=False)
     notifications.notify_waiting(cfg, waiting.nudge(db, cfg, now, notifications.MAX_PER_RUN), now)
     notifications.notify_stale(cfg, tracking.stale_tasks(db, cfg, now))
     notifications.digest(db, cfg, now)
@@ -77,7 +77,8 @@ def settle(db: sqlite3.Connection, **meta) -> None:
     """The run finished completely without an error. Only now is the recorded error cleared (otherwise the same
     error would be reported on every run) and what holds only after a full run written."""
     with db:
-        store.set_meta(db, "last_error", None)
+        if store.get_meta(db, "last_error") is not None:  # no write every minute when there was none
+            store.set_meta(db, "last_error", None)
         for key, value in meta.items():
             store.set_meta(db, key, value)
 

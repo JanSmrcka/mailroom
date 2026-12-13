@@ -14,10 +14,8 @@ class LessWork(PipelineCase):
         self.patch(meetings, "upcoming_meetings", lambda now, hours=24: reads.append(now) or [meeting])
         meetings.CALENDAR_DB.write_text("calendar")
         for minutes in (0, 1, 2):
-            found, fresh = meetings.current(self.db, NOW + dt.timedelta(minutes=minutes), 48)
+            found = meetings.current(self.db, NOW + dt.timedelta(minutes=minutes), 48)
             self.assertEqual([m["key"] for m in found], ["1:1"])
-            if fresh:
-                meetings.prep_meetings(self.db, self.cfg, NOW + dt.timedelta(minutes=minutes), found)
         self.assertEqual(len(reads), 1)                                 # unchanged: the stored meetings serve
         self.assertEqual(found[0]["start"], meeting["start"])
         stamp = meetings.CALENDAR_DB.stat().st_mtime + 5
@@ -29,7 +27,7 @@ class LessWork(PipelineCase):
     def test_without_a_calendar_file_it_is_asked_every_time(self):
         reads = []
         self.patch(meetings, "upcoming_meetings", lambda now, hours=24: reads.append(now) or None)
-        self.assertEqual(meetings.current(self.db, NOW, 48), (None, True))
+        self.assertIsNone(meetings.current(self.db, NOW, 48))
         meetings.current(self.db, NOW, 48)
         self.assertEqual(len(reads), 2)
 
