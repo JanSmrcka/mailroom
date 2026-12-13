@@ -15,7 +15,7 @@ from . import (backup, jobs, llm, mailbox, meetings, notes, notifications, promp
                waiting)
 from .ingest import save_run
 from .intake import Intake, collect
-from .sources import account_on
+from .sources import Message, account_on
 from .summarize import summarize
 from .text import poses_as_instructions
 
@@ -158,7 +158,7 @@ def model_wait(db: sqlite3.Connection, cfg: dict, now: dt.datetime) -> dt.timede
     return left if left and left > dt.timedelta(0) else None
 
 
-def annotate(scope: store.Scope, batch: list[dict]) -> None:
+def annotate(scope: store.Scope, batch: list[Message]) -> None:
     """Adds what the model needs to know on top: rules, attachment text and threads."""
     db, cfg = scope.db, scope.cfg
     rules.apply_rules(db, batch)

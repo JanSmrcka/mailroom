@@ -8,6 +8,7 @@ from __future__ import annotations
 import datetime as dt
 
 from . import config
+from .sources import Message
 from .text import field, quoted
 
 DIGEST = """You prepare a daily e-mail digest for {reader}. Today is {today}.
@@ -189,7 +190,7 @@ FLAGS = (("important", "HIGH PRIORITY"), ("vip", "HIGH PRIORITY"), ("bulk", "alw
 INVITE_LINES = {"CANCEL": "Meeting cancellation\n"}
 
 
-def format_email(n: int, m: dict) -> str:
+def format_email(n: int, m: Message) -> str:
     """One e-mail for sorting, under number `n`, by which the model refers to it."""
     flags = [label for key, label in FLAGS if m.get(key)]
     invite = m.get("invite") or {}

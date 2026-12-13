@@ -7,6 +7,7 @@ import sqlite3
 from dataclasses import dataclass
 
 from . import mailbox, notifications, store, tracking
+from .sources import Message
 
 SENT_DAYS = 14        # how far back sent mail is read (context, waiting for a reply)
 FLAG_DAYS = 60        # how old flagged messages still count as tasks
@@ -20,15 +21,15 @@ PATIENCE = dt.timedelta(minutes=30)  # how long to wait for the file of a messag
 class Intake:
     """What the run found in Mail."""
     since: dt.datetime        # since when mail counts as new
-    window: list[dict]        # all received messages in the searched window
-    messages: list[dict]      # the new ones among them (not summarised yet)
-    sent_window: list[dict]   # sent within SENT_DAYS
-    sent_new: list[dict]      # the ones among them new since the last run (promises, replies)
-    sent: list[dict]          # sent ones that go to the model: new + context for new messages
-    flagged: list[dict]       # flagged messages within FLAG_DAYS
-    flag_new: list[dict]      # the ones among them that still need a task
+    window: list[Message]        # all received messages in the searched window
+    messages: list[Message]      # the new ones among them (not summarised yet)
+    sent_window: list[Message]   # sent within SENT_DAYS
+    sent_new: list[Message]      # the ones among them new since the last run (promises, replies)
+    sent: list[Message]          # sent ones that go to the model: new + context for new messages
+    flagged: list[Message]       # flagged messages within FLAG_DAYS
+    flag_new: list[Message]      # the ones among them that still need a task
     flag_since: dt.datetime
-    batch: list[dict]         # what goes to the model, newest first
+    batch: list[Message]         # what goes to the model, newest first
     rowid: int                # how far Mail had got with saving messages when the run looked
     state: str = ""           # fingerprint of Mail's state at that moment (see mailbox.signature)
     epoch: dt.datetime | None = None   # since when mail belongs in the overview (first run); older mail is handled

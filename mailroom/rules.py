@@ -6,6 +6,7 @@ import datetime as dt
 import sqlite3
 
 from . import notes
+from .sources import Message
 from .store import RUN_DAY, opened
 from .text import thread_title
 
@@ -13,7 +14,7 @@ from .text import thread_title
 RULE_KINDS = {"mute": ("thread", "fyi"), "fyi": ("sender", "fyi"), "high": ("sender", "high")}
 
 
-def apply_rules(db: sqlite3.Connection, batch: list[dict]) -> None:
+def apply_rules(db: sqlite3.Connection, batch: list[Message]) -> None:
     """Marks messages a rule applies to: a muted thread and an „always FYI“ sender behave
     like bulk mail, an „always important“ sender gets the vip mark."""
     rules = {(r["kind"], r["key"]): r["effect"] for r in db.execute("SELECT * FROM rules")}

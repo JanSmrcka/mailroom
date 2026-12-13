@@ -12,7 +12,7 @@ import datetime as dt
 import os
 import sqlite3
 import sys
-from email.message import Message
+from email.message import Message as EmailMessage
 from email.utils import getaddresses, parseaddr
 from pathlib import Path
 from urllib.parse import quote
@@ -21,7 +21,7 @@ from .. import attachments
 from ..emlx import body_text, header, invite_of, parse_emlx, safe
 from ..folders import folder_kind, is_sent_folder, split_mailbox_url, wanted
 from ..text import poses_as_instructions
-from . import account_on
+from . import Message, account_on
 
 NAME = "apple_mail"
 
@@ -136,7 +136,7 @@ def _read(vdir: Path, account: str, folder: str, rowid: int):
     except OSError:
         return None
     except (Exception, RecursionError):
-        return Message(), path
+        return EmailMessage(), path
 
 
 def people_of(msg, name: str) -> list[tuple[str, str]]:
@@ -164,14 +164,13 @@ MESSAGES_SQL = (
 
 
 def fetch_messages(cfg: dict, since: dt.datetime, sent: bool = False, flagged: bool = False,
-                   missing: list[int] | None = None) -> list[dict]:
+                   missing: list[int] | None = None) -> list[Message]:
     """Messages since `since`, newest first: received ones in the selected folders, or (sent) sent ones;
     `flagged` = only flagged ones. Adds to `missing` the IDs of messages the index knows but Mail has
     not downloaded (yet).
 
-    A message is a dict: what the index says (id, account, mailbox, folder, conversation, received, unread,
-    flagged, sent) and what is in the file (see _content). The pipeline later adds vip, tlabel, tstate
-    and attachment_texts."""
+    A message (see sources.Message) is what the index says (id, account, mailbox, folder, conversation,
+    received, unread, flagged, sent) and what is in the file (see _content)."""
     vdir = mail_version_dir(cfg)
     names = account_names()
     rows = query_index(vdir, MESSAGES_SQL.format(only_flagged="AND m.flagged = 1 " if flagged else ""),
@@ -263,7 +262,7 @@ def _unreadable(msg, path: Path, sent: bool) -> dict:
             "body": "(This message could not be read by Mailroom. Open it in Mail.)"}
 
 
-def thread_messages(cfg: dict, conversation: int, limit: int) -> list[dict]:
+def thread_messages(cfg: dict, conversation: int, limit: int) -> list[Message]:
     """All messages of the thread from Mail, oldest first (sent ones too; without trash, spam, drafts
     and disabled accounts)."""
     vdir = mail_version_dir(cfg)
@@ -339,6 +338,6 @@ def oldest_indexed_after(cfg: dict, rowid: int, floor: dt.datetime) -> dt.dateti
     return None
 
 
-def attachment_texts(cfg: dict, message: dict, limit: int) -> list[tuple[str, str]]:
+def attachment_texts(cfg: dict, message: Message, limit: int) -> list[tuple[str, str]]:
     """Attachment texts of a message from fetch_messages (the .emlx file and its attachments on disk)."""
     return attachments.attachment_texts(Path(message["_path"]), limit)

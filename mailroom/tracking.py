@@ -16,6 +16,7 @@ import re
 import sqlite3
 
 from . import mailbox
+from .sources import Message
 from .store import RUN_DAY, SHOWN, Scope, close_item, get_meta, set_meta
 from .text import fold, has_passed, thread_title
 
@@ -28,7 +29,7 @@ TOUCHED = ("max(COALESCE(i.created_at, r.at), COALESCE(i.status_at, COALESCE(i.c
 
 # ---- tasks ------------------------------------------------------------------
 
-def mark_replied(db: sqlite3.Connection, sent: list[dict]) -> set[str]:
+def mark_replied(db: sqlite3.Connection, sent: list[Message]) -> set[str]:
     """You replied in the thread → open tasks from older received messages of the thread get
     the "replied" mark. Whether that makes the task done is up to the user. A reply older than their
     "still stands" (kept_at) does not count – they already decided on that."""
@@ -162,7 +163,7 @@ def wake_threads(db: sqlite3.Connection, conversations: set[int]) -> None:
 
 # ---- invitations ------------------------------------------------------------
 
-def close_invites(db: sqlite3.Connection, sent: list[dict], now: dt.datetime) -> set[str]:
+def close_invites(db: sqlite3.Connection, sent: list[Message], now: dt.datetime) -> set[str]:
     """An invitation stops waiting when a reply to it was sent (Accepted:/Declined:/Tentative:), or
     when the meeting has passed. One reply belongs to one invitation: the one from the same thread, otherwise
     the newest older invitation with the same title from the person the reply goes to. An invitation

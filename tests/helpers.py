@@ -127,6 +127,11 @@ class StoreCase(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
+        # what the engine prints (progress, notices) stays out of the test output; a test reads it from self.stdout
+        self.stdout = io.StringIO()
+        quiet = contextlib.redirect_stdout(self.stdout)
+        quiet.__enter__()
+        self.addCleanup(quiet.__exit__, None, None, None)
         self.patch(config, "CONFIG_DIR", self.root)
         # tests never read the real mailbox: whatever mailbox does not stub out fails here
         self.patch(sources, "get", lambda cfg: self.fail("test reached the real mail source"))

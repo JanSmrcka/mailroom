@@ -62,7 +62,7 @@ The module map is in `mailroom/__init__.py` and in [docs/how-it-works.md](docs/h
 - **Standard library only**, Python 3.9 syntax (`from __future__ import annotations` is used
   throughout).
 - **Messages are dicts** passed between modules; the keys are documented in
-  `sources/apple_mail.fetch_messages`; mail is read only through `mailbox.py`.
+  `sources.Message` (a `TypedDict`, for type hints only); mail is read only through `mailbox.py`.
 - **User-facing errors are `SystemExit`** with a message. `cli.py` stores a failed run and the UI
   shows it; do not let a raw traceback be the user's only information.
 - **The database is the source of truth.** Notes and the UI state are generated from it. The schema is

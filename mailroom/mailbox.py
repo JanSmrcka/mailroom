@@ -9,7 +9,7 @@ from __future__ import annotations
 import datetime as dt
 
 from . import sources
-from .sources import account_on
+from .sources import Message, account_on
 
 
 def _source(cfg: dict) -> sources.MailSource:
@@ -25,17 +25,17 @@ def list_folders(cfg: dict) -> None:
 
 
 def fetch_messages(cfg: dict, since: dt.datetime, sent: bool = False, flagged: bool = False,
-                   missing: list[int] | None = None) -> list[dict]:
+                   missing: list[int] | None = None) -> list[Message]:
     return [m for m in _source(cfg).fetch_messages(cfg, since, sent=sent, flagged=flagged, missing=missing)
             if account_on(cfg, m["account"])]
 
 
-def thread_messages(cfg: dict, conversation: int, limit: int) -> list[dict]:
+def thread_messages(cfg: dict, conversation: int, limit: int) -> list[Message]:
     return [m for m in _source(cfg).thread_messages(cfg, conversation, limit)
             if account_on(cfg, m.get("account", ""))]
 
 
-def attachment_texts(cfg: dict, message: dict, limit: int) -> list[tuple[str, str]]:
+def attachment_texts(cfg: dict, message: Message, limit: int) -> list[tuple[str, str]]:
     return _source(cfg).attachment_texts(cfg, message, limit)
 
 

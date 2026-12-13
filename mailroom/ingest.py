@@ -12,6 +12,7 @@ import re
 import sqlite3
 
 from . import people, tracking
+from .sources import Message
 from .store import CLOSABLE, RUN_DAY, marks
 from .text import (QUOTE_WORDS, clean, find_quote, has_passed, plain,
                    poses_as_instructions, stands_whole, thread_title)
@@ -53,7 +54,7 @@ def evidence(quote, msg: dict) -> str | None:
     return plain(texts[n][start:end])[:QUOTE_WORDS * 12] or None
 
 
-def save_run(db: sqlite3.Connection, cfg: dict, summary: dict, batch: list[dict],
+def save_run(db: sqlite3.Connection, cfg: dict, summary: dict, batch: list[Message],
              since: dt.datetime, now: dt.datetime) -> tuple[set[str], list[int]]:
     """Saves the run. For messages summarized before (--hours) it replaces notes and dates but leaves
     tasks alone: a task leaves the database only when the user ticks it off.
@@ -76,7 +77,7 @@ def save_run(db: sqlite3.Connection, cfg: dict, summary: dict, batch: list[dict]
 class _Run:
     """Run in progress: the message batch, what the database already knows about it, and what the run created."""
 
-    def __init__(self, db: sqlite3.Connection, cfg: dict, batch: list[dict], now: dt.datetime):
+    def __init__(self, db: sqlite3.Connection, cfg: dict, batch: list[Message], now: dt.datetime):
         self.db, self.cfg, self.batch, self.now = db, cfg, batch, now
         self.ids = [m["id"] for m in batch]
         self.created: list[int] = []   # IDs of new items

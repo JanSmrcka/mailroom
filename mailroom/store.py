@@ -14,6 +14,7 @@ import sqlite3
 from pathlib import Path
 
 from . import config
+from .sources import Message
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
@@ -182,7 +183,7 @@ def instant(iso: str | None) -> float | None:
         return None
 
 
-def rekey(db: sqlite3.Connection, messages: list[dict]) -> int:
+def rekey(db: sqlite3.Connection, messages: list[Message]) -> int:
     """Mail gave a known message a different number (index rebuild, move between folders): renumbers it
     on our side too, so items keep leading to the right message. Only a message with the same Message-ID,
     direction, received time and sender, whose old number Mail no longer shows, counts as the same one –

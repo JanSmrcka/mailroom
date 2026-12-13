@@ -24,8 +24,7 @@ NICKNAMES = {
     "vlada": "vladimir", "lubos": "lubomir", "zdenda": "zdenek", "slavek": "stanislav",
     "tom": "tomas", "tomik": "tomas", "dan": "daniel", "fanda": "frantisek", "mila": "miloslav",
     "vojta": "vojtech", "stepa": "stepan", "luky": "lukas", "domca": "dominik", "mata": "matej",
-    "pavlik": "pavel", "martas": "martin", "kuba": "jakub", "fila": "filip", "zdenek": "zdenek",
-    "lucka": "lucie", "luci": "lucie", "peta": "petr", 
+    "pavlik": "pavel", "martas": "martin", "fila": "filip", "lucka": "lucie", "luci": "lucie", "peta": "petr",
     "katka": "katerina", "kacka": "katerina", "kaca": "katerina", "evca": "eva", "evka": "eva",
     "hanka": "hana", "janka": "jana", "verca": "veronika", "verka": "vera", "martinka": "martina",
     "petka": "petra", "terka": "tereza", "bara": "barbora", "barca": "barbora",
@@ -96,7 +95,8 @@ def resolve(who: str, tiers: list[list[Person]]) -> Person | None:
         hit = next((p for people in tiers for p in people if p[1] == address[0].lower()), None)
         if hit:
             return hit
-    words = name_words(ADDRESS.sub(" ", who or "")) or name_words(address[0].split("@")[0].replace(".", " ") if address else "")
+    words = name_words(ADDRESS.sub(" ", who or "")) \
+        or name_words(address[0].split("@")[0].replace(".", " ") if address else "")
     for people in tiers:
         hits = [p for p in dict.fromkeys(people) if _called(words, p)]
         if hits:

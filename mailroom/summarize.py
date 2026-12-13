@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 from . import llm, prompts
+from .sources import Message
 from .text import error_line
 
 # lists; each received e-mail must end up in exactly one of them
 PLACES = ("action_items", "important", "fyi")
 
 
-def summarize(messages: list[dict], cfg: dict, singly: bool = False) -> dict:
+def summarize(messages: list[Message], cfg: dict, singly: bool = False) -> dict:
     """Result has keys per prompts.SCHEMA; each item refers to an e-mail by its position
     in `messages` (from 1), and that reference is verified. Received messages the model
     skipped are asked about once more, separately.

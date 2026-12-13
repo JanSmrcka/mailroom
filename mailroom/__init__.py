@@ -36,6 +36,6 @@ Around it:
 
 The agent runs every minute: as long as nothing changes in Mail, it only does the time-driven work (pipeline.tick).
 
-Messages are passed between modules as dicts (keys: see mailbox.fetch_messages). An error meant for
+Messages are passed between modules as dicts (keys: see sources.Message). An error meant for
 the user is a SystemExit with a Czech message; cli stores it and shows it in the UI.
 """
