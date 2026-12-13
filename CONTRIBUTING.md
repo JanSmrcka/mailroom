@@ -65,8 +65,9 @@ The module map is in `mailroom/__init__.py` and in [docs/how-it-works.md](docs/h
   `sources/apple_mail.fetch_messages`; mail is read only through `mailbox.py`.
 - **User-facing errors are `SystemExit`** with a message. `cli.py` stores a failed run and the UI
   shows it; do not let a raw traceback be the user's only information.
-- **The database is the source of truth.** Notes and the UI state are generated from it. Schema and
-  migrations are in `store.py`; a new column goes into `ADDED_COLUMNS` so older databases get it.
+- **The database is the source of truth.** Notes and the UI state are generated from it. The schema is
+  in `store.py`, migrations in `migrations.py`; a new column goes into `ADDED_COLUMNS` so older databases
+  get it.
 - **The UI never reads Mail.** Raycast calls commands from `cli.py`, which answer with JSON from
   `ui.py`. Work that needs Mail goes through `jobs.py` and is done by the agent.
 - **Neither mail nor model output is trusted.** `ingest.py` has the last word over the model. Text

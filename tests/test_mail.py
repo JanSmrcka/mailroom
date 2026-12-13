@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 from helpers import ICS, office, pdf, write_emlx
-from mailroom import config, emlx, mailbox
+from mailroom import attachments, config, emlx, ics, mailbox
 from mailroom.sources import apple_mail
 
 
@@ -64,23 +64,23 @@ class Parsing(unittest.TestCase):
         self.assertFalse(apple_mail.wanted(["[Gmail]/Všechny zprávy", "[Gmail]/Koš"], {"folders": "all"}))
 
     def test_invitation_times(self):
-        self.assertEqual(emlx.parse_ics(ICS), {"method": "REQUEST", "start": "2026-12-10 09:30", "attendees": 2,
+        self.assertEqual(ics.parse_ics(ICS), {"method": "REQUEST", "start": "2026-12-10 09:30", "attendees": 2,
                                                "recurring": False, "uid": "040000008200E00074C5B7101A82E008@corp"})
-        allday = emlx.parse_ics("BEGIN:VEVENT\nDTSTART;VALUE=DATE:20261224\nEND:VEVENT")
+        allday = ics.parse_ics("BEGIN:VEVENT\nDTSTART;VALUE=DATE:20261224\nEND:VEVENT")
         self.assertEqual(allday["start"], "2026-12-24")
-        utc = emlx.parse_ics("METHOD:CANCEL\nBEGIN:VEVENT\nDTSTART:20261210T083000Z\nEND:VEVENT")
+        utc = ics.parse_ics("METHOD:CANCEL\nBEGIN:VEVENT\nDTSTART:20261210T083000Z\nEND:VEVENT")
         local = dt.datetime(2026, 12, 10, 8, 30, tzinfo=dt.timezone.utc).astimezone()
         self.assertEqual((utc["method"], utc["start"]), ("CANCEL", f"{local:%Y-%m-%d %H:%M}"))
-        self.assertIsNone(emlx.parse_ics("BEGIN:VCALENDAR\nEND:VCALENDAR"))
+        self.assertIsNone(ics.parse_ics("BEGIN:VCALENDAR\nEND:VCALENDAR"))
 
     def test_invitation_from_another_time_zone_is_converted_to_local_time(self):
         ten = dt.datetime(2026, 12, 9, 10, 0)
         for tzid, zone in (("America/New_York", "America/New_York"), ('"Pacific Standard Time"', "America/Los_Angeles")):
             local = ten.replace(tzinfo=zoneinfo.ZoneInfo(zone)).astimezone()
-            invite = emlx.parse_ics(f"BEGIN:VEVENT\nDTSTART;TZID={tzid}:20261209T100000\nRRULE:FREQ=WEEKLY\nEND:VEVENT")
+            invite = ics.parse_ics(f"BEGIN:VEVENT\nDTSTART;TZID={tzid}:20261209T100000\nRRULE:FREQ=WEEKLY\nEND:VEVENT")
             self.assertEqual((invite["start"], invite["recurring"]), (f"{local:%Y-%m-%d %H:%M}", True), tzid)
         for tzid in ("Customized Time Zone", '"(UTC+01:00) Prague, Bratislava"'):     # unknown zone = local time
-            unknown = emlx.parse_ics(f"BEGIN:VEVENT\nDTSTART;TZID={tzid}:20261209T100000\nEND:VEVENT")
+            unknown = ics.parse_ics(f"BEGIN:VEVENT\nDTSTART;TZID={tzid}:20261209T100000\nEND:VEVENT")
             self.assertEqual(unknown["start"], "2026-12-09 10:00", tzid)
 
 
@@ -101,20 +101,20 @@ class Hostile(unittest.TestCase):
 
     def test_invitation_with_impossible_date_is_ignored(self):
         for start in ("20261345T100000", "20261210T400000", "00000101T000000", "99991231T235959Z"):
-            self.assertIsNone(emlx.parse_ics(f"BEGIN:VEVENT\nDTSTART:{start}\nEND:VEVENT"), start)
+            self.assertIsNone(ics.parse_ics(f"BEGIN:VEVENT\nDTSTART:{start}\nEND:VEVENT"), start)
 
     def test_office_file_that_unpacks_too_big_or_is_corrupted_is_skipped(self):
         with tempfile.TemporaryDirectory() as tmp:
             bomb = Path(tmp) / "bomb.docx"
             bomb.write_bytes(office("word/document.xml", "<w:p>" + "A" * 2_000_000 + "</w:p>"))
-            limit, emlx.MAX_UNZIPPED_BYTES = emlx.MAX_UNZIPPED_BYTES, 1_000_000
-            self.addCleanup(setattr, emlx, "MAX_UNZIPPED_BYTES", limit)
-            self.assertEqual(emlx.file_text(bomb), "")
+            limit, attachments.MAX_UNZIPPED_BYTES = attachments.MAX_UNZIPPED_BYTES, 1_000_000
+            self.addCleanup(setattr, attachments, "MAX_UNZIPPED_BYTES", limit)
+            self.assertEqual(attachments.file_text(bomb), "")
             broken = Path(tmp) / "broken.xlsx"
             data = bytearray(office("xl/sharedStrings.xml", "<t>" + "cell " * 500 + "</t>"))
             data[60:90] = b"\x00" * 30
             broken.write_bytes(bytes(data))
-            self.assertEqual(emlx.file_text(broken), "")
+            self.assertEqual(attachments.file_text(broken), "")
 
 
 class Index(unittest.TestCase):
@@ -220,7 +220,7 @@ class OnDisk(unittest.TestCase):
         msg.add_attachment(b"\x89PNG", maintype="image", subtype="png", filename="logo.png")
         msg.add_attachment("x" * 50, filename="notes.txt")
         msg.add_attachment("fourth readable file", filename="more.txt")
-        got = emlx.attachment_texts(write_emlx(self.box, 30010, msg), 20)
+        got = attachments.attachment_texts(write_emlx(self.box, 30010, msg), 20)
         self.assertEqual(got, [("Smlouva.docx", "Contract & terms Pag […]"), ("prices.xlsx", "Item | Price"),
                                ("notes.txt", "x" * 20 + " […]")])   # image skipped, at most three files
 
@@ -233,8 +233,9 @@ class OnDisk(unittest.TestCase):
         side = path.parent.parent / "Attachments" / "30020" / "2" / "offer.pdf"
         side.parent.mkdir(parents=True)
         side.write_bytes(pdf("Offer valid until Friday"))
-        self.assertEqual(emlx.attachment_texts(path, 500), [("offer.pdf", "Offer valid until Friday")])
-        self.assertEqual(emlx.attachment_texts(write_emlx(self.box, 30021, partial, partial=True), 500), [])  # file missing
+        self.assertEqual(attachments.attachment_texts(path, 500), [("offer.pdf", "Offer valid until Friday")])
+        missing = write_emlx(self.box, 30021, partial, partial=True)
+        self.assertEqual(attachments.attachment_texts(missing, 500), [])  # file missing
 
 
 if __name__ == "__main__":

@@ -17,7 +17,7 @@ from email.utils import getaddresses, parseaddr
 from pathlib import Path
 from urllib.parse import quote
 
-from .. import emlx
+from .. import attachments
 from ..emlx import body_text, header, invite_of, parse_emlx, safe
 from ..folders import folder_kind, is_sent_folder, split_mailbox_url, wanted
 from ..text import poses_as_instructions
@@ -341,4 +341,4 @@ def oldest_indexed_after(cfg: dict, rowid: int, floor: dt.datetime) -> dt.dateti
 
 def attachment_texts(cfg: dict, message: dict, limit: int) -> list[tuple[str, str]]:
     """Attachment texts of a message from fetch_messages (the .emlx file and its attachments on disk)."""
-    return emlx.attachment_texts(Path(message["_path"]), limit)
+    return attachments.attachment_texts(Path(message["_path"]), limit)

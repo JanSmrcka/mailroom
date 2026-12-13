@@ -43,7 +43,7 @@ import re
 import sqlite3
 import sys
 
-from . import (agent, config, directory, drafts, feedback, mailbox, mcp, notifications, pipeline, review,
+from . import (agent, backup, config, directory, drafts, feedback, mailbox, mcp, notifications, pipeline, review,
                rules, services, store, ui)
 from .text import error_line
 
@@ -195,7 +195,7 @@ def _command(cfg: dict, command: str, rest: list[str]):
             raise SystemExit("person vyžaduje ID nebo adresu")
         return directory.person(cfg, rest[0])
     if command == "restore":
-        return print(f"Obnoveno ze zálohy {store.restore(rest[0] if rest else None)}")
+        return print(f"Obnoveno ze zálohy {backup.restore(rest[0] if rest else None)}")
     if command in (*ui.STATUSES, "undo") and len(rest) > 1:
         if not all(r.isascii() and r.isdigit() for r in rest):
             raise SystemExit(f"{command} vyžaduje ID")

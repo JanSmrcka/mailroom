@@ -6,7 +6,8 @@ The source of truth is ~/.config/mailroom/mail.db; Obsidian notes and the Raycas
 How a run flows (pipeline.run):
 
     intake            which messages are new (by Message-ID) and should go to the model
-    mailbox, emlx     reading Mail (index + .emlx files, attachments, invitations)
+    mailbox, emlx     reading Mail (index + .emlx files)
+    ics, attachments  invitations (iCalendar) and attachment text
     folders           which folders are read
     rules             one-click rules that tag messages (muted thread, sender)
     prompts, llm      what is said to the model and how to talk to it
@@ -17,7 +18,9 @@ How a run flows (pipeline.run):
     notes             Obsidian notes from the database, and ticks read back
     notifications     notifications and the morning digest
     meetings          meetings from Calendar and what is pending with attendees
-    store             schema, migrations, cleanup and backup of the database
+    store             schema, the account filter (Scope), cleanup of the database
+    migrations        bringing an older database up to the current layout
+    backup            daily backups and restore
 
 Around it:
 

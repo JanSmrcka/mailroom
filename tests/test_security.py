@@ -13,7 +13,8 @@ from pathlib import Path
 from unittest import mock
 
 from helpers import NOW, PipelineCase, StoreCase, action, mail
-from mailroom import cli, config, emlx, llm, mailbox, pipeline, prompts, services, store, text
+from mailroom import (attachments, backup, cli, config, emlx, ics, llm, mailbox, pipeline, prompts, services, store,
+                      text)
 from mailroom.ingest import grounded
 from mailroom.sources import apple_mail
 
@@ -288,7 +289,7 @@ class Parsing(unittest.TestCase):
             msg["Subject"] = "Hi"
             msg.set_content("<html>" + hostile, subtype="html")
             emlx.body_text(msg, 2000)
-        emlx.parse_ics("BEGIN:VEVENT\n" * 200_000)
+        ics.parse_ics("BEGIN:VEVENT\n" * 200_000)
         emlx.header({"Subject": "x" * 5_000_000}, "Subject")
         self.assertLess(time.monotonic() - started, 5)
 
@@ -300,19 +301,19 @@ class Parsing(unittest.TestCase):
             msg.add_attachment(b"%PDF-junk", maintype="application", subtype="pdf", filename=f"{n}.pdf")
         calls = []
         with tempfile.TemporaryDirectory() as tmp, \
-                mock.patch.object(emlx, "file_text", lambda path: calls.append(path) or ""):
+                mock.patch.object(attachments, "file_text", lambda path: calls.append(path) or ""):
             from helpers import write_emlx
-            self.assertEqual(emlx.attachment_texts(write_emlx(Path(tmp), 1, msg), 100), [])
-        self.assertEqual(len(calls), emlx.MAX_ATTACHMENTS)
+            self.assertEqual(attachments.attachment_texts(write_emlx(Path(tmp), 1, msg), 100), [])
+        self.assertEqual(len(calls), attachments.MAX_ATTACHMENTS)
 
     def test_oversized_attachment_is_not_decoded(self):
         import tempfile
         msg = EmailMessage()
         msg.set_content("Hi")
         msg.add_attachment(b"x" * 64, maintype="text", subtype="plain", filename="big.txt")
-        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(emlx, "MAX_ATTACHMENT_BYTES", 32):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(attachments, "MAX_ATTACHMENT_BYTES", 32):
             from helpers import write_emlx
-            self.assertEqual(emlx.attachment_texts(write_emlx(Path(tmp), 1, msg), 100), [])
+            self.assertEqual(attachments.attachment_texts(write_emlx(Path(tmp), 1, msg), 100), [])
 
     def test_style_script_and_head_are_dropped_with_their_content(self):
         html = "<HEAD><title>t</title></head>Hello<style>p{}</style> <b>there</b><script>x()</SCRIPT >!<style>unclosed <i>kept</i>"
@@ -382,8 +383,8 @@ class AtRest(StoreCase):
         with contextlib.redirect_stdout(io.StringIO()):
             config.load_config()
         store.open_store().close()
-        store.backup(self.db, self.cfg, NOW)
-        for path in [*loose, *store.backups()]:
+        backup.backup(self.db, self.cfg, NOW)
+        for path in [*loose, *backup.backups()]:
             self.assertEqual(self.mode(path), 0o600, path.name)
         self.assertEqual(self.mode(self.root), 0o700)
         self.assertEqual(self.mode(config.backup_dir()), 0o700)

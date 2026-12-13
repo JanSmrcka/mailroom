@@ -11,7 +11,8 @@ import datetime as dt
 import json
 import sqlite3
 
-from . import jobs, llm, mailbox, meetings, notes, notifications, prompts, review, rules, store, tracking, waiting
+from . import (backup, jobs, llm, mailbox, meetings, notes, notifications, prompts, review, rules, store, tracking,
+               waiting)
 from .ingest import save_run
 from .intake import Intake, collect
 from .sources import account_on
@@ -70,7 +71,7 @@ def upkeep(scope: store.Scope, now: dt.datetime) -> None:
         store.prune(db, cfg, now)
         with db:
             store.set_meta(db, "last_prune", f"{now:%Y-%m-%d}")
-    store.backup(db, cfg, now)
+    backup.backup(db, cfg, now)
     review.weekly(scope, now)
 
 

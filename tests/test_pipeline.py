@@ -3,7 +3,7 @@ import datetime as dt
 import unittest
 
 from helpers import NOW, PipelineCase, invitation, mail
-from mailroom import agent, cli, llm, mailbox, notes, pipeline, services, store, ui
+from mailroom import agent, backup, cli, llm, mailbox, notes, pipeline, services, store, ui
 
 HOUR = dt.timedelta(hours=1)
 DAY = dt.timedelta(days=1)
@@ -175,7 +175,7 @@ class Failures(PipelineCase):
             self.run_cli(NOW + dt.timedelta(minutes=minute))
         self.assertEqual([title for title, _ in self.notified].count("Mailroom failed"), 1)
         self.assertEqual(len(self.prompts), 1)
-        self.assertTrue(store.backups())                                         # backup ran anyway
+        self.assertTrue(backup.backups())                                         # backup ran anyway
 
     def test_failing_model_is_not_called_every_minute(self):
         self.cfg["model_gap_minutes"] = 5

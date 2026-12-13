@@ -37,7 +37,9 @@ mailroom/
   intake.py            which messages are new and go to the model
   mailbox.py           the only way to mail: picks the source, drops accounts that are off
   sources/             mail sources (MailSource); apple_mail.py reads Apple Mail's index
-  emlx.py              text, invitations and attachments from Apple Mail's .emlx files
+  emlx.py              headers, text and invitations from Apple Mail's .emlx files
+  ics.py               meeting invitations (iCalendar): start, time zones, UID
+  attachments.py       attachment text (PDF, Word, Excel, RTF/ODT, plain text)
   folders.py           which Mail folders are read
   rules.py             one-click rules
   prompts.py, llm.py   what the model is told; talking to Ollama
@@ -48,7 +50,9 @@ mailroom/
   notes.py             Markdown notes and reading ticked checkboxes back
   notifications.py     notifications, morning digest
   meetings.py          meetings from Calendar
-  store.py             database schema, migrations, pruning, backup and restore
+  store.py             database schema, the account filter (Scope), pruning
+  migrations.py        bringing an older database up to the current layout
+  backup.py            daily backups and restore
   ui.py, drafts.py, jobs.py   state and commands for Raycast, drafts, jobs for the agent
   mcp.py               MCP server: open items of the accounts in mcp_accounts, for an MCP client
   directory.py         the per-person view

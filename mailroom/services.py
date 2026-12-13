@@ -9,7 +9,7 @@ import subprocess
 from urllib.parse import urlparse
 
 from . import agent, config, llm
-from .store import backups
+from .backup import backups
 
 BREW = ("/opt/homebrew/bin/brew", "/usr/local/bin/brew")
 

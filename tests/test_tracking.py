@@ -71,10 +71,10 @@ class Tracking(StoreCase):
         self.assertEqual(self.items("status, closed_by", "kind = 'invite'"), [("done", "cancelled")])
 
     def test_cancellation_without_start_still_carries_its_uid(self):
-        from mailroom import emlx
+        from mailroom.ics import ics_uid, parse_ics
         ics = "METHOD:CANCEL\nBEGIN:VEVENT\nUID:evt-9@corp\nSUMMARY:Board\nEND:VEVENT"
-        self.assertIsNone(emlx.parse_ics(ics))
-        self.assertEqual(emlx.ics_uid(ics), "evt-9@corp")
+        self.assertIsNone(parse_ics(ics))
+        self.assertEqual(ics_uid(ics), "evt-9@corp")
 
     def test_one_response_answers_one_of_two_invitations_with_the_same_title(self):
         self.save([invitation(1, subject="1:1", minutes=0), invitation(2, subject="1:1", start="2026-12-17 09:30", minutes=5)])
