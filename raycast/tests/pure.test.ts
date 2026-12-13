@@ -3,7 +3,7 @@ import { test } from "node:test";
 import {
   NO_MESSAGE, ago, days, draftHud, engineError, isReplied, isTask, keywords, menuBadge, oneLine, overdue,
   messageId, personName, personOf, pollUntil, problemsOf, qualityLine, replyScript, ruleText, runFinished, short, splitReplied,
-  mdPlain, mdText, threads, until, itemMarkdown, mdQuote, byThread, threadSiblings, digestLine,
+  mdPlain, mdText, threads, until, itemMarkdown, mdQuote, byThread, threadSiblings, digestLine, itemTags,
 } from "../src/pure.ts";
 import type { Draft, Item, Waiting } from "../src/pure.ts";
 import { NOW, at, item, promise, waiting } from "./fixtures.ts";
@@ -266,4 +266,18 @@ test("menu digest: what is new today and what waits, zeros left out", () => {
   assert.equal(digestLine(state, today), "1 new today · 2 to do · 1 replied · 1 promise · 1 late reply");
   assert.equal(digestLine({ actions: [], promises: [], invites: [], waiting: [] }, today), "Nothing open");
   assert.equal(digestLine(undefined, today), null);
+});
+
+test("item tags: what is known about an item, in order, each with its tone", () => {
+  const tags = (over: Partial<Item>) => itemTags(item(over), NOW).map((t) => `${t.value}:${t.tone}`);
+  assert.deepEqual(tags({}), []);
+  assert.deepEqual(tags({ snoozed_until: "thread", priority: "high" }), ["until the thread moves:snoozed", "high:urgent"]);
+  assert.deepEqual(tags({ replied_at: at(-5), stale: true }), ["replied:replied", "still relevant?:stale"]);
+  assert.deepEqual(tags({ kind: "promise", due: "2026-12-07" }), ["promised:promised", "2026-12-07:urgent"]);
+  assert.deepEqual(tags({ due: "2026-12-08 17:00" }), ["2026-12-08 17:00:dated"]);
+  assert.deepEqual(tags({ status: "done", closed_by: "reply" }), ["replied:closed"]);
+  assert.deepEqual(tags({ status: "done", closed_by: "user" }), []);
+  // a closed task is no longer replied, stale or snoozed
+  assert.deepEqual(tags({ status: "done", replied_at: at(-5), stale: true, snoozed_until: "thread" }), []);
+  assert.equal(itemTags(item({ replied_at: at(-5) }), NOW)[0].tooltip, "You replied 5 min ago – is it done?");
 });

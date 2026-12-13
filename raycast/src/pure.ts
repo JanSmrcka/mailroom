@@ -1,5 +1,6 @@
 // Logic without Raycast imports, so it can be tested with plain `node --test`.
 
+import { snoozedUntil } from "./dates";
 import type { Draft, Health, Item, Meeting, Person, Quality, Rule, RunStatus, State, Waiting } from "./types";
 
 export type * from "./types";
@@ -351,6 +352,42 @@ export function itemMarkdown(item: Pick<Item, "text" | "quote" | "thread_state" 
   ]
     .filter(Boolean)
     .join("\n\n");
+}
+
+/** What a tag says by its color: rows.tsx gives each tone its color. */
+export type Tone = "snoozed" | "replied" | "stale" | "promised" | "closed" | "urgent" | "dated";
+export type Tag = { value: string; tone: Tone; tooltip?: string };
+
+const CLOSED_BY = { reply: "replied", unflag: "unflagged", expired: "past", cancelled: "cancelled" };
+
+/** What is known about an item as labels: beside its row, and in its detail pane. */
+export function itemTags(item: Item, now = Date.now()): Tag[] {
+  const tags: (Tag | false)[] = [
+    isSnoozed(item) && {
+      value: snoozedUntil(item.snoozed_until!, new Date(now)),
+      tone: "snoozed",
+      tooltip: "Snoozed – ↵ wakes it now",
+    },
+    isReplied(item) && {
+      value: "replied",
+      tone: "replied",
+      tooltip: `You replied ${ago(item.replied_at, now)} – is it done?`,
+    },
+    isStale(item) && {
+      value: "still relevant?",
+      tone: "stale",
+      tooltip: "Open for a long time without change – ⌘S keeps it, ↵ or ⌘D closes it",
+    },
+    isPromise(item) && { value: "promised", tone: "promised", tooltip: "You promised it in a mail you sent" },
+    !!item.closed_by && item.closed_by !== "user" && { value: CLOSED_BY[item.closed_by], tone: "closed" },
+    item.priority === "high" && { value: "high", tone: "urgent" },
+    !!item.due && {
+      value: item.due,
+      tone: overdue(item, new Date(now).toLocaleDateString("sv")) ? "urgent" : "dated",
+      tooltip: "Has a date – ⇧⌘C adds it to Calendar",
+    },
+  ];
+  return tags.filter((t) => t !== false);
 }
 
 /** A row of a list grouped by thread: `first` = the first row of its thread there. */

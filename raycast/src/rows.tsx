@@ -8,21 +8,17 @@ import {
   Waiting,
   ago,
   days,
+  Tone,
   hasMessage,
-  isPromise,
-  isReplied,
-  isSnoozed,
-  isStale,
   itemIcon,
   itemMarkdown,
+  itemTags,
   mdText,
   itemRowId,
   keywords,
   noAnswer,
   noteUrl,
   oneLine,
-  overdue,
-  snoozedUntil,
   suggestionNote,
   suggestionTitle,
   waitingRowId,
@@ -111,53 +107,26 @@ function ItemActions({ item, mail }: { item: Item; mail: Mail }) {
   );
 }
 
-const CLOSED_BY = { reply: "replied", unflag: "unflagged", expired: "past", cancelled: "cancelled" };
+const TONE_COLOR: Record<Tone, Color> = {
+  snoozed: Color.Purple,
+  replied: Color.Blue,
+  stale: Color.Yellow,
+  promised: Color.Magenta,
+  closed: Color.Green,
+  urgent: Color.Red,
+  dated: Color.Orange,
+};
 
 function accessories(item: Item): List.Item.Accessory[] {
   return [
-    ...(isSnoozed(item)
-      ? [
-          {
-            tag: { value: snoozedUntil(item.snoozed_until!), color: Color.Purple },
-            tooltip: "Snoozed – ↵ wakes it now",
-          },
-        ]
-      : []),
-    ...(isReplied(item)
-      ? [{ tag: { value: "replied", color: Color.Blue }, tooltip: `You replied ${ago(item.replied_at)} – is it done?` }]
-      : []),
-    ...(isStale(item)
-      ? [
-          {
-            tag: { value: "still relevant?", color: Color.Yellow },
-            tooltip: "Open for a long time without change – ⌘S keeps it, ↵ or ⌘D closes it",
-          },
-        ]
-      : []),
-    ...(isPromise(item)
-      ? [{ tag: { value: "promised", color: Color.Magenta }, tooltip: "You promised it in a mail you sent" }]
-      : []),
-    ...(item.closed_by && item.closed_by !== "user"
-      ? [{ tag: { value: CLOSED_BY[item.closed_by], color: Color.Green } }]
-      : []),
-    ...(item.priority === "high" ? [{ tag: { value: "high", color: Color.Red } }] : []),
-    ...(item.due
-      ? [
-          {
-            tag: { value: item.due, color: overdue(item) ? Color.Red : Color.Orange },
-            tooltip: "Has a date – ⇧⌘C adds it to Calendar",
-          },
-        ]
-      : []),
+    ...itemTags(item).map((t) => ({ tag: { value: t.value, color: TONE_COLOR[t.tone] }, tooltip: t.tooltip })),
     ...(item.sender ? [{ text: item.sender, tooltip: item.address }] : []),
   ];
 }
 
 /** The pane beside the list: the whole item in words, what is known about it as labels. */
 function ItemDetail({ item }: { item: Item }) {
-  const tags = accessories(item).flatMap((a) =>
-    "tag" in a && a.tag && typeof a.tag === "object" && !(a.tag instanceof Date) ? [a.tag] : [],
-  );
+  const tags = itemTags(item);
   const Label = List.Item.Detail.Metadata.Label;
   return (
     <List.Item.Detail
@@ -171,7 +140,7 @@ function ItemDetail({ item }: { item: Item }) {
           {!!tags.length && (
             <List.Item.Detail.Metadata.TagList title="Status">
               {tags.map((t) => (
-                <List.Item.Detail.Metadata.TagList.Item key={String(t.value)} text={String(t.value)} color={t.color} />
+                <List.Item.Detail.Metadata.TagList.Item key={t.value} text={t.value} color={TONE_COLOR[t.tone]} />
               ))}
             </List.Item.Detail.Metadata.TagList>
           )}
