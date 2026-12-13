@@ -4,9 +4,10 @@ import {
   NO_MESSAGE, ago, days, draftHud, engineError, isReplied, isTask, keywords, menuBadge, oneLine, overdue,
   messageId, personName, personOf, pollUntil, problemsOf, qualityLine, replyScript, ruleText, runFinished, short, splitReplied,
   mdPlain, mdText, threads, until, itemMarkdown, mdQuote, byThread, threadSiblings, digestLine, itemTags,
+  checkOutcome, hasOpen, meetingOpen, meetingSummary, withLate,
 } from "../src/pure.ts";
 import type { Draft, Item, Waiting } from "../src/pure.ts";
-import { NOW, at, item, promise, waiting } from "./fixtures.ts";
+import { NOW, at, item, meeting, promise, waiting } from "./fixtures.ts";
 
 test("relative times", () => {
   assert.equal(ago(null, NOW), "never");
@@ -280,4 +281,29 @@ test("item tags: what is known about an item, in order, each with its tone", () 
   // a closed task is no longer replied, stale or snoozed
   assert.deepEqual(tags({ status: "done", replied_at: at(-5), stale: true, snoozed_until: "thread" }), []);
   assert.equal(itemTags(item({ replied_at: at(-5) }), NOW)[0].tooltip, "You replied 5 min ago – is it done?");
+});
+
+test("waiting rows of another view take `late` from the main state", () => {
+  const mine = [waiting({ id: 12 }), waiting({ id: 13 })];
+  const state = { waiting: [waiting({ id: 12, late: true })] };
+  assert.deepEqual(withLate(mine, state).map((w) => w.late), [true, false]);
+  assert.deepEqual(withLate(mine, undefined), mine);
+});
+
+test("what is open before a meeting", () => {
+  assert.equal(hasOpen(meeting()), true);
+  assert.equal(hasOpen(meeting({ actions: [], waiting: [4] })), true);
+  assert.equal(hasOpen(meeting({ actions: [] })), false);
+  assert.equal(meetingSummary(meeting({ actions: [1, 2], waiting: [4] })), "2 open · waiting on 1");
+  assert.equal(meetingSummary(meeting({ actions: [], waiting: [4] })), "waiting on 1");
+  assert.equal(meetingSummary(meeting({ actions: [] })), "");
+  assert.deepEqual(meetingOpen(meeting({ waiting: [4, 5] })), ["1 open", "waiting on 2"]);
+});
+
+test("how a mail check ended", () => {
+  assert.deepEqual(checkOutcome({ health: { last_error: null } }), { ok: true, title: "Mail checked", message: null });
+  assert.deepEqual(checkOutcome({ health: { last_error: "Mail is not running" } }),
+    { ok: false, title: "Mail check failed", message: "Mail is not running" });
+  assert.deepEqual(checkOutcome(null),
+    { ok: false, title: "No result after 5 minutes", message: "The agent may still be running – see Mailroom Status" });
 });

@@ -29,11 +29,22 @@ export function until(iso: string, now = Date.now()): string {
 export const hasStarted = (meeting: Pick<Meeting, "start">, now = Date.now()) =>
   new Date(meeting.start).getTime() <= now;
 
+/** A meeting with something open with its attendees: tasks, or replies the reader waits for. */
+export const hasOpen = (meeting: Pick<Meeting, "actions" | "waiting">) =>
+  meeting.actions.length > 0 || meeting.waiting.length > 0;
+
+/** What is open before a meeting, each part on its own ("2 open", "waiting on 1"); nothing that is zero. */
+export const meetingOpen = (meeting: Pick<Meeting, "actions" | "waiting">) => [
+  ...(meeting.actions.length ? [`${meeting.actions.length} open`] : []),
+  ...(meeting.waiting.length ? [`waiting on ${meeting.waiting.length}`] : []),
+];
+
+/** "2 open · waiting on 1"; empty when nothing is open. */
+export const meetingSummary = (meeting: Pick<Meeting, "actions" | "waiting">) => meetingOpen(meeting).join(" · ");
+
 /** The menu bar's "Next meeting": the first not yet started one within `within` ms with something open. */
 export const nextMeeting = (meetings: Meeting[] | undefined, now = Date.now(), within = 3 * 3600000) =>
-  (meetings ?? []).find(
-    (m) => (m.actions.length || m.waiting.length) && !hasStarted(m, now) && new Date(m.start).getTime() - now < within,
-  );
+  (meetings ?? []).find((m) => hasOpen(m) && !hasStarted(m, now) && new Date(m.start).getTime() - now < within);
 
 export const days = (iso: string, now = Date.now()) => Math.floor((now - new Date(iso).getTime()) / 86400000);
 
@@ -64,6 +75,10 @@ export const isStale = (item: Pick<Item, "kind" | "status" | "stale">) =>
 
 /** They wrote back, but it did not answer the question – the reader still waits. */
 export const noAnswer = (waiting: Pick<Waiting, "replied_at">) => !!waiting.replied_at;
+
+/** Waiting rows of another view as the main state has them: it alone says which are `late`. */
+export const withLate = (waiting: Waiting[], state: Pick<State, "waiting"> | undefined): Waiting[] =>
+  waiting.map((w) => state?.waiting.find((x) => x.id === w.id) ?? w);
 
 /** Items of another view with what only the main state's `actions` say about them: which are stale. */
 export const withStale = (items: Item[], actions: Item[] | undefined): Item[] =>
@@ -132,6 +147,23 @@ export function menuBadge(
 export function undoOf(command: string): "undo" | "rewait" | null {
   if (command === "done" || command === "dismiss" || command === "reopen") return "undo";
   return command === "unwait" ? "rewait" : null;
+}
+
+export type CheckOutcome = { ok: boolean; title: string; message: string | null };
+
+/** How "check mail now" ended, by the state after the agent's run (null = no run ended in time). */
+export function checkOutcome(state: { health: Pick<Health, "last_error"> } | null): CheckOutcome {
+  if (!state) {
+    return {
+      ok: false,
+      title: "No result after 5 minutes",
+      message: "The agent may still be running – see Mailroom Status",
+    };
+  }
+  const error = state.health.last_error;
+  return error
+    ? { ok: false, title: "Mail check failed", message: error }
+    : { ok: true, title: "Mail checked", message: null };
 }
 
 /** Problems to show on top: a failed load (the rest is then stale), otherwise what health reports. */

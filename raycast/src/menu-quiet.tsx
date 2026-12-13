@@ -9,7 +9,10 @@ export type Verb = Parameters<typeof setStatus>[1];
 type Act = (command: Verb, id: number, label?: string) => () => Promise<void>;
 
 // No window here, so everything is reported with a HUD.
-export const failed = (what: string, e: unknown) => showHUD(`${what}: ${short(oneLine((e as Error).message), 140)}`);
+export const hud = (title: string, message?: string | null) =>
+  showHUD(message ? `${title}: ${short(oneLine(message), 140)}` : title);
+
+export const failed = (what: string, e: unknown) => hud(what, (e as Error).message);
 
 export const go = (url: string) => () => open(url).catch((e) => failed("Could not open it", e));
 

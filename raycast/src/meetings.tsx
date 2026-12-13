@@ -2,7 +2,18 @@ import { Color, Icon, List } from "@raycast/api";
 import { useContext } from "react";
 import { useCachedPromise } from "@raycast/utils";
 import { attendeeEntries, meetingEntries } from "./entries";
-import { Attendee, Meeting, MeetingPrep, keywords, loadMeeting, until, withStale } from "./lib";
+import {
+  Attendee,
+  Meeting,
+  MeetingPrep,
+  keywords,
+  loadMeeting,
+  meetingOpen,
+  meetingSummary,
+  until,
+  withLate,
+  withStale,
+} from "./lib";
 import { Mail, shownInView, useMail } from "./mail";
 import { Details, RowActions } from "./panel";
 import { ItemRow, ProblemRow, ThreadRow, WaitingRow, textDetail } from "./rows";
@@ -44,7 +55,7 @@ export function PrepView(props: { meetingKey: string; title?: string; initial?: 
   const title = data?.title ?? props.title ?? "Meeting";
   // the main state knows more about the same rows: which task is stale, which reply is late
   const actions = withStale(data?.actions ?? [], state?.actions);
-  const waiting = (data?.waiting ?? []).map((w) => state?.waiting.find((x) => x.id === w.id) ?? w);
+  const waiting = withLate(data?.waiting ?? [], state);
   const nothingOpen = !!data && !actions.length && !waiting.length;
 
   return (
@@ -92,18 +103,14 @@ export function PrepView(props: { meetingKey: string; title?: string; initial?: 
 /** A meeting with the people in it; ↵ shows the preparation for it – until it starts. */
 export function MeetingRow({ meeting: m, mail }: { meeting: Meeting; mail: Mail }) {
   const details = useContext(Details).shown;
-  const open = [
-    m.actions.length ? `${m.actions.length} open` : "",
-    m.waiting.length ? `waiting on ${m.waiting.length}` : "",
-  ];
   return (
     <List.Item
       icon={{ source: Icon.TwoPeople, tintColor: Color.Blue }}
       title={{ value: m.title, tooltip: m.attendees.join(", ") }}
       subtitle={details ? undefined : until(m.start)}
       keywords={keywords(m.title, ...m.attendees)}
-      detail={textDetail(m.title, until(m.start), m.attendees.join(", "), open.filter(Boolean).join(" · "))}
-      accessories={details ? undefined : open.filter(Boolean).map((tag) => ({ tag }))}
+      detail={textDetail(m.title, until(m.start), m.attendees.join(", "), meetingSummary(m))}
+      accessories={details ? undefined : meetingOpen(m).map((tag) => ({ tag }))}
       actions={<RowActions title={m.title} entries={meetingEntries(m, mail)} mail={mail} />}
     />
   );

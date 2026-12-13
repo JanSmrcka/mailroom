@@ -8,6 +8,7 @@ import {
   ago,
   byThread,
   groupingChoice,
+  hasOpen,
   hasRow,
   hasStarted,
   loadMeeting,
@@ -98,7 +99,7 @@ export default function Command(props: LaunchProps<{ launchContext: Launch }>) {
 
   const problems = problemsOf(data?.health, mail.error);
   const { todo, replied } = splitReplied(data?.actions ?? []);
-  const meetings = (data?.meetings ?? []).filter((m) => m.actions.length || m.waiting.length);
+  const meetings = (data?.meetings ?? []).filter(hasOpen);
   const items = (list: typeof todo | undefined, showThread = true) =>
     list?.map((i) => <ItemRow key={i.id} item={i} mail={mail} showThread={showThread} />);
   // the tasks of one thread next to each other, the thread named once

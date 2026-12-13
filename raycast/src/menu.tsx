@@ -2,18 +2,20 @@ import { Color, Icon, LaunchType, MenuBarExtra, launchCommand, showHUD } from "@
 import { useCachedPromise, useCachedState } from "@raycast/utils";
 import { useState } from "react";
 import { draft } from "./draft";
-import { Verb, failed, go, promised, snoozed, upcoming } from "./menu-quiet";
+import { Verb, failed, go, hud, promised, snoozed, upcoming } from "./menu-quiet";
 import {
   Item,
   Launch,
   ago,
   checkMailAndWait,
+  checkOutcome,
   days,
   digestLine,
   isReplied,
   isStale,
   itemIcon,
   load,
+  meetingSummary,
   menuBadge,
   nextMeeting,
   noteUrl,
@@ -71,10 +73,8 @@ export default function Command() {
     setChecking(true);
     try {
       await showHUD("Checking mail…");
-      const state = await checkMailAndWait();
-      const error = state?.health.last_error;
-      if (!state) await showHUD("Mail check: no result after 5 minutes – see Status");
-      else if (error) await showHUD(`Mail check failed: ${short(oneLine(error), 140)}`);
+      const outcome = checkOutcome(await checkMailAndWait());
+      if (!outcome.ok) await hud(outcome.title, outcome.message);
     } catch (e) {
       await failed("Could not check mail", e);
     } finally {
@@ -149,12 +149,7 @@ export default function Command() {
         <MenuBarExtra.Section title="Next meeting">
           <MenuBarExtra.Item
             title={`${until(meeting.start)} · ${short(meeting.title, 40)}`}
-            subtitle={[
-              meeting.actions.length ? `${meeting.actions.length} open` : "",
-              meeting.waiting.length ? `waiting on ${meeting.waiting.length}` : "",
-            ]
-              .filter(Boolean)
-              .join(" · ")}
+            subtitle={meetingSummary(meeting)}
             icon={{ source: Icon.TwoPeople, tintColor: Color.Blue }}
             onAction={() => show("actions", { meeting: meeting.key })}
           />

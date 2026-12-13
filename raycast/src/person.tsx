@@ -1,6 +1,6 @@
 import { Icon, List } from "@raycast/api";
 import { useCachedPromise } from "@raycast/utils";
-import { Item, loadPerson, personName, withStale } from "./lib";
+import { Item, loadPerson, personName, withLate, withStale } from "./lib";
 import { Mail, shownInView, useMail } from "./mail";
 import { MeetingRow } from "./meetings";
 import { ItemRow, ProblemRow, ThreadRow, WaitingRow } from "./rows";
@@ -22,7 +22,7 @@ export function PersonView(props: { who: number | string; name?: string | null; 
   const name = data ? personName(data.person) : props.name?.trim() || String(props.who);
   // the main state knows more about the same rows: which reply is late, which task is stale, what
   // is open before a meeting
-  const waiting = (data?.waiting ?? []).map((w) => state?.waiting.find((x) => x.id === w.id) ?? w);
+  const waiting = withLate(data?.waiting ?? [], state);
   const meetings = (data?.meetings ?? []).map(
     (m) => state?.meetings.find((x) => x.key === m.key) ?? { ...m, actions: [], waiting: [] },
   );
