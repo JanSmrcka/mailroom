@@ -1,7 +1,7 @@
 # Contributing to Mailroom
 
 Contributions are welcome – code, eval samples, translations, bug reports. The areas where help
-matters most are listed in the [README](README.md#contributing) and as GitHub issues. Issues and
+matters most are listed in the [README](README.md#more) and as GitHub issues. Issues and
 pull requests in English are preferred.
 
 ## The hard rule
@@ -54,14 +54,14 @@ shortcut table, including the keys Raycast reserves for itself.
 
 ## Code layout and conventions
 
-The module map is in `mailroom/__init__.py` and in the README. Conventions you can see in the code:
+The module map is in `mailroom/__init__.py` and in [docs/how-it-works.md](docs/how-it-works.md). Conventions you can see in the code:
 
 - **Small modules by responsibility.** One module does one thing and stays under roughly 300 lines.
   When a module grows past that, split it rather than extend it.
 - **Standard library only**, Python 3.9 syntax (`from __future__ import annotations` is used
   throughout).
 - **Messages are dicts** passed between modules; the keys are documented in
-  `mailbox.fetch_messages`.
+  `sources/apple_mail.fetch_messages`; mail is read only through `mailbox.py`.
 - **User-facing errors are `SystemExit`** with a message. `cli.py` stores a failed run and the UI
   shows it; do not let a raw traceback be the user's only information.
 - **The database is the source of truth.** Notes and the UI state are generated from it. Schema and
@@ -105,4 +105,4 @@ priority, close a waiting entry or put a link into a draft – is worth reportin
 
 - Keep a pull request to one topic and describe what changed in behaviour.
 - Add or adjust tests for the behaviour you change.
-- Update the README when you add a command, a config option or a shortcut.
+- Update [docs/usage.md](docs/usage.md) or [docs/configuration.md](docs/configuration.md) when you add a command, a config option or a shortcut.
