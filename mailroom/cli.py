@@ -25,6 +25,7 @@ Commands for the UI (the result is JSON on stdout):
     rule mute|fyi|high ID          rule from an item;  rule remove RULE_ID
     accounts                       accounts and whether they are read
     account on|off NAME            turn reading an account on / off (an off account never reaches the model)
+    mcp                            MCP server on stdin/stdout (items of the accounts in mcp_accounts)
     agent start|stop, ollama start|stop|unload
     restore [YYYY-MM-DD]           restore the database from a backup (no date = the newest)
 """
@@ -32,20 +33,22 @@ Commands for the UI (the result is JSON on stdout):
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime as dt
 import json
 import math
 import os
 import re
 import sqlite3
+import sys
 
-from . import (agent, config, directory, drafts, feedback, mailbox, notifications, pipeline, review, rules,
-               services, store, ui)
+from . import (agent, config, directory, drafts, feedback, mailbox, mcp, notifications, pipeline, review,
+               rules, services, store, ui)
 from .text import error_line
 
 COMMANDS = ["run", "items", "done", "reopen", "dismiss", "undo", "keep", "unwait", "rewait", "snooze", "wake", "due", "task", "draft",
             "followup", "catchup", "people", "person", "meeting", "suggest", "review", "rule", "agent", "ollama",
-            "restore", "accounts", "account"]
+            "restore", "accounts", "account", "mcp"]
 
 
 def main() -> None:
@@ -56,7 +59,9 @@ def main() -> None:
         parser.error("přepínače --install, --uninstall, --list-folders, --dry-run a --hours nejdou spojit s příkazem")
     scheduled = args.command == "run" and not (args.install or args.uninstall or args.list_folders or args.dry_run)
     try:
-        cfg = config.load_config()
+        # MCP speaks its protocol on stdout: a notice from loading the config must go elsewhere
+        with contextlib.redirect_stdout(sys.stderr) if args.command == "mcp" else contextlib.nullcontext():
+            cfg = config.load_config()
     except SystemExit as e:
         if scheduled:  # otherwise the agent would silently stall
             _failed(config.DEFAULT_CONFIG, e)
@@ -79,6 +84,8 @@ def _dispatch(cfg: dict, args: argparse.Namespace) -> None:
         return mailbox.list_folders(cfg)
     if args.command == "run":
         return _run(cfg, args.hours, args.dry_run)
+    if args.command == "mcp":
+        return mcp.serve()
     result = _command(cfg, args.command, args.args)
     if result is not None:
         print(json.dumps(result, ensure_ascii=False))

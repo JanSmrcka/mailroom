@@ -120,6 +120,37 @@ python3 mailroom.py restore              # restore the database from the newest 
 
 Restore with the command, not by copying the file: SQLite keeps a write-ahead log next to the database.
 
+## Claude Desktop and other MCP clients
+
+`mailroom.py mcp` is an [MCP](https://modelcontextprotocol.io) server, so you can ask an assistant
+"what do I have to do today?" and close tasks from the chat. It offers three tools:
+- `open_items`: tasks, snoozed tasks, promises, invitations, upcoming dates and the replies you
+  wait for;
+- `set_status`: done, not a task, reopen, undo;
+- `snooze`.
+
+**Nothing is shared until you name accounts** in `mcp_accounts`, for example `["Work"]`. Only open
+items of those accounts go out, and only the task text, kind, dates, priority, sender name and
+thread title. Bodies, excerpts, quotes, addresses, links and thread summaries never do. A cloud
+client (Claude Desktop) sends what it gets to its provider, so name only accounts whose mail you
+may share with that service.
+
+Claude Desktop (`~/Library/Application Support/Claude/claude_desktop_config.json`):
+
+```json
+{
+  "mcpServers": {
+    "mailroom": {
+      "command": "/usr/bin/python3",
+      "args": ["/Users/YOU/.config/mailroom/mailroom.py", "mcp"]
+    }
+  }
+}
+```
+
+The server reads only the database, not Mail, so it needs no Full Disk Access. It reads the config
+on every call: switching an account off, or removing it from `mcp_accounts`, applies at once.
+
 ## Notes
 
 One note per day, `<output_dir>/YYYY-MM-DD Mail summary.md`, with front matter (`type: note`, tag

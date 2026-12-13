@@ -29,6 +29,13 @@ running under your macOS account is **not** something Mailroom defends against.
 - `ollama_url` must be `http(s)://`. If its host is not `localhost` or a loopback IP address, the
   status view and the menu bar show a problem naming the host your mail is sent to.
 - No telemetry. The Raycast extension makes no network calls.
+- The MCP server (`mailroom.py mcp`) answers only the client that started it, over stdin/stdout. It
+  shares nothing until you name accounts in `mcp_accounts`, and then only the open items of those
+  accounts, with task text, kind, dates, priority, sender name and thread title (no bodies,
+  excerpts, quotes, addresses or links). **A cloud client such as Claude Desktop sends this to its
+  provider:** it leaves your machine. The texts come from e-mail, so a crafted mail can try to steer
+  the client's model. The server offers only reversible actions (done, not a task, reopen, undo,
+  snooze), and only on shared items.
 
 **Mail and Calendar**
 

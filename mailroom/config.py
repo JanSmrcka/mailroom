@@ -26,6 +26,9 @@ DEFAULT_CONFIG = {
     "accounts_off": [],
     # Part of the account name (see --list-folders); "" = all accounts
     "account_filter": "",
+    # Accounts whose items an MCP client may see (`mailroom.py mcp`); none by default. The client
+    # usually sends them to a cloud model – see SECURITY.md
+    "mcp_accounts": [],
     # "inbox" = inbox only, "all" = everything except sent/trash/spam/drafts
     "folders": "inbox",
     "ollama_url": "http://localhost:11434",
@@ -84,7 +87,7 @@ DEFAULT_CONFIG = {
 NUMBERS = ("num_ctx", "max_body_chars", "waiting_days", "attachment_chars", "invite_max_attendees",
            "lookback_hours", "model_gap_minutes", "stale_days")
 OPTIONAL_NUMBERS = ("body_retention_days", "backup_keep", "digest_hour", "meeting_prep_minutes")  # null = off
-LISTS = ("bulk_recipients", "ignore", "accounts_off")
+LISTS = ("bulk_recipients", "ignore", "accounts_off", "mcp_accounts")
 
 
 def private_dir(path: Path) -> None:

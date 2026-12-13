@@ -71,12 +71,16 @@ In Raycast:
 - **Mail People**: everything open with one person.
 - **Mailroom Status**: services, mail accounts on/off, rules, backups.
 
+In Claude Desktop or another MCP client, `mailroom.py mcp` lets you ask what is open and close
+tasks from the chat. It is off until you name the accounts it may share ([details](docs/usage.md#claude-desktop-and-other-mcp-clients)).
+
 Every shortcut, the command line and the notes are in [docs/usage.md](docs/usage.md).
 
 ## Privacy
 
-- Mail is read read-only and goes only to `ollama_url` (`localhost` by default). Mailroom never
-  sends mail.
+- Mail is read read-only and goes only to `ollama_url` (`localhost` by default). The exception is
+  the MCP server, if you turn it on: it shares the open tasks of the accounts you name with the MCP
+  client. Mailroom never sends mail.
 - The database and the notes are plain files that only your account can read. Message bodies are
   deleted after `body_retention_days`.
 - Full Disk Access for a Python interpreter is a broad permission.
