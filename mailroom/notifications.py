@@ -48,13 +48,14 @@ def _quoted(text: str) -> str:
 
 
 def notify_run(db: sqlite3.Connection, cfg: dict, created: list[int], count: int) -> None:
-    """After a run: each new task for the reader and each high-priority message; a click opens the e-mail."""
+    """After a run: each new task for the reader and each high-priority message that is still open (`created` =
+    IDs of the run's new items); a click opens the e-mail."""
     if cfg.get("notify") in (True, "all"):
         notify(cfg, "Mailroom", f"{count} new messages", UI_URL)
     rows = db.execute(
         "SELECT i.kind, i.text, i.priority, m.sender, m.link FROM items i LEFT JOIN messages m "
-        f"ON m.id = i.message_id WHERE i.id IN ({','.join(map(str, created)) or '0'}) AND i.status = 'open' "
-        "AND (i.kind IN ('action', 'invite') OR (i.kind = 'important' AND i.priority = 'high')) "
+        f"ON m.id = i.message_id WHERE i.id IN ({','.join(map(str, map(int, created))) or '0'}) "
+        "AND i.status = 'open' AND (i.kind IN ('action', 'invite') OR (i.kind = 'important' AND i.priority = 'high')) "
         f"ORDER BY {BY_PRIORITY}").fetchall()
     for r in rows[:MAX_PER_RUN]:
         label = {"action": "Action", "invite": "Invitation"}.get(r["kind"], "Important")

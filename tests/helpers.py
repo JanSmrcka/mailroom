@@ -221,7 +221,7 @@ class PipelineCase(StoreCase):
             if not hours and store.get_meta(self.db, "mail_state") == mailbox.signature(self.cfg):
                 pipeline.tick(self.db, self.cfg, now)
             else:
-                pipeline._run(self.db, self.cfg, now, hours, False)
+                pipeline._run(self.db, self.cfg, now, hours)
 
     def summarised(self) -> list[str]:
         """Subjects of the e-mails the model got in the last call."""

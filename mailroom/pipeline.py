@@ -27,16 +27,29 @@ SINGLY_AFTER, GIVE_UP_AFTER = 2, 4
 
 def run(cfg: dict, hours: float | None, dry_run: bool) -> None:
     """A regular run takes mail since last time; `hours` re-summarises a fixed window (manual fix, closes
-    nothing and notifies nothing); `dry_run` only prints what would go to the model."""
+    nothing and notifies nothing); `dry_run` only prints what would go to the model (see preview)."""
+    if dry_run:
+        return preview(cfg, hours)
     with store.opened() as db:
         now = dt.datetime.now().astimezone()
-        if not dry_run and not hours:
+        if not hours:
             jobs.process_jobs(db, cfg)  # what the UI ordered, handle right away
             if not store.get_meta(db, "accounts"):
                 remember_accounts(db, cfg)  # even without new mail: the UI needs them for the switch
             if store.get_meta(db, "mail_state") == mailbox.signature(cfg):
                 return tick(db, cfg, now)
-        _run(db, cfg, now, hours, dry_run)
+        _run(db, cfg, now, hours)
+
+
+def preview(cfg: dict, hours: float | None) -> None:
+    """--dry-run: reads the new mail (or the `hours` window) and prints it as the model would get it.
+    Nothing is stored and the model is not called."""
+    with store.opened() as db:
+        now = dt.datetime.now().astimezone()
+        mail = collect(db, cfg, now, hours, readonly=True)
+        _report(now, mail)
+        annotate(store.Scope(db, cfg), mail.batch)
+        print("\n".join(prompts.format_email(n, m) for n, m in enumerate(mail.batch, 1)))
 
 
 def tick(db: sqlite3.Connection, cfg: dict, now: dt.datetime) -> None:
@@ -85,25 +98,24 @@ def settle(db: sqlite3.Connection, **meta) -> None:
             store.set_meta(db, key, value)
 
 
-def _run(db: sqlite3.Connection, cfg: dict, now: dt.datetime, hours: float | None, dry_run: bool) -> None:
-    mail = collect(db, cfg, now, hours, readonly=dry_run)
-    if not dry_run:
-        remember_accounts(db, cfg)
-    scope = store.Scope(db, cfg)  # accounts that are off, looked up once for the whole run
+def _report(now: dt.datetime, mail: Intake) -> None:
     print(f"{now:%Y-%m-%d %H:%M} · od {mail.since:%d.%m. %H:%M}: {len(mail.messages)} nových zpráv"
           + (f", {len(mail.sent)} odeslaných jako kontext" if mail.sent else "")
           + (f", {len(mail.flag_new)} s vlaječkou" if mail.flag_new else ""))
-    wait = None if hours or dry_run or not mail.batch else model_wait(db, cfg, now)
-    if not wait:
-        annotate(scope, mail.batch)
-    if dry_run:
-        print("\n".join(prompts.format_email(n, m) for n, m in enumerate(mail.batch, 1)))
-        return
 
+
+def _run(db: sqlite3.Connection, cfg: dict, now: dt.datetime, hours: float | None) -> None:
+    mail = collect(db, cfg, now, hours)
+    remember_accounts(db, cfg)
+    scope = store.Scope(db, cfg)  # accounts that are off, looked up once for the whole run
+    _report(now, mail)
+    wait = None if hours or not mail.batch else model_wait(db, cfg, now)
     if wait:  # the model ran a moment ago: new mail waits and is summarised all at once
-        print(f"Model běžel před chvílí – {len(mail.batch)} zpráv počká ještě {round(wait.total_seconds() / 60) or 1} min.")
+        print(f"Model běžel před chvílí – {len(mail.batch)} zpráv počká ještě "
+              f"{round(wait.total_seconds() / 60) or 1} min.")
         days, created = set(), []
     else:
+        annotate(scope, mail.batch)
         days, created = classify(db, cfg, mail, now)
     # What depends only on the database and the batch (Mail is not needed), right away – so it is done before
     # the mail is declared processed. With --hours nothing is marked.
@@ -112,10 +124,9 @@ def _run(db: sqlite3.Connection, cfg: dict, now: dt.datetime, hours: float | Non
     days |= tracking.close_invites(db, mail.sent_window, now)
     # From now on the mail is processed: whatever fails next does not call the model again and is retried next time
     held = bool(wait) or mail.pending  # Mail's state is not fully processed yet
-    remember(db, cfg, mail, now, hours, days, deferred=bool(wait))
-    if created and not hours:
-        still_open = {r[0] for r in db.execute("SELECT id FROM items WHERE status = 'open'")}
-        notifications.notify_run(db, cfg, [i for i in created if i in still_open], len(mail.messages))
+    mark_seen(db, mail, now, hours, days, deferred=bool(wait))
+    if created and not hours:  # only items still open: the batch's own replies may have settled some
+        notifications.notify_run(db, cfg, created, len(mail.messages))
     try:
         if not hours:
             flags(db, cfg, mail, now, deferred=bool(wait))
@@ -134,9 +145,9 @@ def flags(db: sqlite3.Connection, cfg: dict, mail: Intake, now: dt.datetime, def
     """Mail flags vs. tasks: a restored flag reopens the task, a removed one closes it. Messages that
     are still waiting for their flag task in a deferred batch are not remembered as "already seen"."""
     days = tracking.reopen_flagged(db, mail.flagged, now) | tracking.close_unflagged(db, cfg, now)
-    waiting = {m["id"] for m in mail.flag_new} if deferred else set()
+    held = {m["id"] for m in mail.flag_new} if deferred else set()
     with db:
-        tracking.remember_flagged(db, cfg, [m for m in mail.flagged if m["id"] not in waiting])
+        tracking.remember_flagged(db, cfg, [m for m in mail.flagged if m["id"] not in held])
         _mark_for_export(db, days)
 
 
@@ -204,15 +215,15 @@ def classify(db: sqlite3.Connection, cfg: dict, mail: Intake, now: dt.datetime) 
     return result
 
 
-def remember(db: sqlite3.Connection, cfg: dict, mail: Intake, now: dt.datetime, hours: float | None,
-             days: set[str], deferred: bool = False) -> None:
+def mark_seen(db: sqlite3.Connection, mail: Intake, now: dt.datetime, hours: float | None, days: set[str],
+              deferred: bool = False) -> None:
     """Records which messages are summarised and which notes await regeneration. The first run
     is remembered in full, even if started with --hours. `deferred` = the batch still waits for the model:
     its messages stay new. While the batch waits or Mail has not downloaded all new messages,
     the mark of how far Mail got with saving does not move either – otherwise older mail fetched late
     would never be found."""
     first = not store.get_meta(db, "last_run")
-    waiting = {m["id"] for m in mail.batch} if deferred else set()
+    held = {m["id"] for m in mail.batch} if deferred else set()
     done = mail.batch if hours and not first else mail.window + mail.sent_window
     with db:
         if not hours or first:
@@ -224,7 +235,7 @@ def remember(db: sqlite3.Connection, cfg: dict, mail: Intake, now: dt.datetime, 
         if not store.get_meta(db, "epoch"):
             store.set_meta(db, "epoch", (mail.epoch or mail.since).isoformat())
         db.executemany("INSERT OR REPLACE INTO seen (id, link, sent) VALUES (?, ?, ?)",
-                       [(m["id"], m["link"], int(m["sent"])) for m in done if m["id"] not in waiting])
+                       [(m["id"], m["link"], int(m["sent"])) for m in done if m["id"] not in held])
         _mark_for_export(db, days)
 
 

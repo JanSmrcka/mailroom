@@ -1,5 +1,7 @@
 """The whole run: what is picked from Mail, what is remembered and what happens when something fails."""
+import contextlib
 import datetime as dt
+import io
 import unittest
 
 from helpers import NOW, PipelineCase, invitation, mail
@@ -10,6 +12,16 @@ DAY = dt.timedelta(days=1)
 
 
 class Collect(PipelineCase):
+    def test_dry_run_prints_what_the_model_would_get_and_stores_nothing(self):
+        recent = int((dt.datetime.now().astimezone() - NOW).total_seconds() // 60) - 30   # half an hour ago
+        self.inbox = [mail(1, subject="Preview me", minutes=recent)]
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            pipeline.run(self.cfg, None, dry_run=True)
+        self.assertIn("Subject: Preview me", out.getvalue())
+        self.assertEqual((self.prompts, self.items()), ([], []))
+        self.assertIsNone(store.get_meta(self.db, "last_run"))
+        self.assertEqual(self.db.execute("SELECT count(*) FROM seen").fetchone()[0], 0)
+
     def test_question_in_sent_mail_is_tracked_without_new_received_mail(self):
         self.inbox = [mail(1, subject="Old", minutes=-600)]
         self.run_at(NOW)
