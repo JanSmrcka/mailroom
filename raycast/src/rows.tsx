@@ -19,6 +19,7 @@ import {
   noAnswer,
   noteUrl,
   oneLine,
+  personOf,
   suggestionNote,
   suggestionTitle,
   waitingRowId,
@@ -127,6 +128,7 @@ function accessories(item: Item): List.Item.Accessory[] {
 /** The pane beside the list: the whole item in words, what is known about it as labels. */
 function ItemDetail({ item }: { item: Item }) {
   const tags = itemTags(item);
+  const address = personOf(item);
   const Label = List.Item.Detail.Metadata.Label;
   return (
     <List.Item.Detail
@@ -134,7 +136,7 @@ function ItemDetail({ item }: { item: Item }) {
       metadata={
         <List.Item.Detail.Metadata>
           {item.sender && <Label title="From" text={item.sender} />}
-          {item.address && !item.sent && <Label title="Address" text={item.address} />}
+          {address && <Label title="Address" text={address} />}
           {hasMessage(item) && <Label title="Thread" text={item.thread} />}
           {item.received && <Label title="Received" text={ago(item.received)} />}
           {!!tags.length && (

@@ -18,6 +18,7 @@ import { Entry, copyEntry } from "./panel";
 import { PersonView } from "./person";
 import {
   ItemAct,
+  RuleAct,
   Step,
   SuggestionAct,
   ThreadAct,
@@ -26,6 +27,7 @@ import {
   itemSteps,
   meetingSteps,
   personStep,
+  ruleSteps,
   suggestionSteps,
   threadSteps,
   waitingSteps,
@@ -107,43 +109,15 @@ export function itemEntries(item: Item, mail: Mail, leave?: () => void): Entry[]
 }
 
 /** Rules made from an item: they change how its thread or sender is treated from now on. */
+const RULE_ICON: Record<RuleAct, Icon> = { mute: Icon.SpeakerOff, fyi: Icon.ArrowDown, high: Icon.ArrowUp };
+
 export function ruleEntries(item: Item, mail: Mail, done: () => void): Entry[] {
-  const rule = (name: "mute" | "fyi" | "high") => async () => {
+  const rule = (name: RuleAct) => async () => {
     if (!(await confirmRule(name, item))) return;
     done();
     await applyRule(mail.run, name, item);
   };
-  return [
-    ...(item.conversation
-      ? [
-          {
-            title: "Mute This Thread",
-            icon: Icon.SpeakerOff,
-            hint: "its mail goes to FYI, no notifications",
-            asks: true,
-            job: rule("mute"),
-          },
-        ]
-      : []),
-    ...(item.address && !item.sent
-      ? [
-          {
-            title: `Always FYI: ${item.sender}`,
-            icon: Icon.ArrowDown,
-            hint: item.address,
-            asks: true,
-            job: rule("fyi"),
-          },
-          {
-            title: `Always Important: ${item.sender}`,
-            icon: Icon.ArrowUp,
-            hint: item.address,
-            asks: true,
-            job: rule("high"),
-          },
-        ]
-      : []),
-  ];
+  return entries(ruleSteps(item), (act) => ({ icon: RULE_ICON[act], asks: true, job: rule(act) }));
 }
 
 /** `leave` closes the ⌘↵ list once the rule is confirmed. */

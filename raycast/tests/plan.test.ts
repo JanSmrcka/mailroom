@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { KEYS } from "../src/keys.ts";
 import {
-  COMMAND, COPY_TITLE, MODEL_ACTS, attendeeSteps, itemSteps, meetingSteps, panelOrder, personStep, suggestionSteps,
+  COMMAND, COPY_TITLE, MODEL_ACTS, attendeeSteps, itemSteps, meetingSteps, panelOrder, personStep, ruleSteps, suggestionSteps,
   threadSteps, waitingSteps,
 } from "../src/plan.ts";
 import type { Step } from "../src/plan.ts";
@@ -167,4 +167,15 @@ test("a thread with more open tasks: Mark All in Thread Done right after Mark Do
   assert.equal(titles(itemSteps(item({}), undefined, 2))[1], "Mark All 3 in Thread Done");
   assert.ok(!row(itemSteps(item({ status: "done" }), undefined, 2)).some((s) => s.startsWith("closeAll")));
   assert.ok(!row(itemSteps(item({ snoozed_until: "thread" }), undefined, 2)).some((s) => s.startsWith("closeAll")));
+});
+
+test("rules from an item: mute needs a thread, FYI and important a sender – not the reader's own mail", () => {
+  assert.deepEqual(ruleSteps(item({})), [
+    { act: "mute", title: "Mute This Thread", hint: "its mail goes to FYI, no notifications" },
+    { act: "fyi", title: "Always FYI: Alice", hint: "alice@x" },
+    { act: "high", title: "Always Important: Alice", hint: "alice@x" },
+  ]);
+  assert.deepEqual(row(ruleSteps(item({ conversation: null }))), ["fyi", "high"]);
+  assert.deepEqual(row(ruleSteps(promise())), ["mute"]);
+  assert.deepEqual(ruleSteps(item({ ...loose })), []);
 });

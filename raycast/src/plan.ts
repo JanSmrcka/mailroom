@@ -126,6 +126,22 @@ export function itemSteps(item: Item, self?: string, siblings = 0): Step<ItemAct
   return orCopy(steps.filter((s) => s !== false));
 }
 
+export type RuleAct = "mute" | "fyi" | "high";
+
+/**
+ * Rules made from an item (⌘↵ list, "From now on"): they change how its thread or sender is treated
+ * from now on. Muting needs a thread; FYI and important need a sender – not the reader's own mail.
+ */
+export function ruleSteps(item: Pick<Item, "conversation" | "sender" | "address" | "sent">): Step<RuleAct>[] {
+  const address = personOf(item);
+  const steps: (Step<RuleAct> | false)[] = [
+    !!item.conversation && { act: "mute", title: "Mute This Thread", hint: "its mail goes to FYI, no notifications" },
+    !!address && { act: "fyi", title: `Always FYI: ${item.sender}`, hint: address },
+    !!address && { act: "high", title: `Always Important: ${item.sender}`, hint: address },
+  ];
+  return steps.filter((s) => s !== false);
+}
+
 export type WaitingAct = "mail" | "draft" | "thread" | "dismiss" | "person" | "copy";
 
 /**
