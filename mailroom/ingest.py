@@ -13,7 +13,8 @@ import sqlite3
 
 from . import people, tracking
 from .store import CLOSABLE, RUN_DAY, marks
-from .text import QUOTE_WORDS, clean, find_quote, has_passed, plain, poses_as_instructions, thread_title
+from .text import (QUOTE_WORDS, clean, find_quote, has_passed, plain,
+                   poses_as_instructions, stands_whole, thread_title)
 
 DAY = re.compile(r"\d{4}-\d\d-\d\d")
 # jen výslovný termín – běžná slova („hosted by“, „od 10 do 12“) z data termín úkolu nedělají
@@ -24,18 +25,21 @@ DEADLINE = re.compile(r"(?i)\b(deadline|due date|due by|no later than|uzávěrk\
 # Přesné údaje, které si model nemá odkud vzít jinde než z e-mailu: dlouhá čísla (účet, telefon,
 # objednávka), e-mailové adresy a servery z odkazů
 EXACT = re.compile(r"\d{9,}|[\w.+-]+@[\w-]+(?:\.[\w-]+)+|(?:[a-z][a-z0-9+.-]{1,20}://|www\.)[^\s/<>()\[\]\"']+", re.I)
+_GROUPED = re.compile(r"(?<![\d/:-])(?<!\d\.)\d+(?:[ \u00a0]\d+(?![\w/:-]|\.\d))+")
 
 
 def grounded(text, msg: dict) -> bool:
     """Stojí přesné údaje z textu modelu (viz EXACT) opravdu v e-mailu, o kterém model mluví?
     Mezery uvnitř čísel se neberou v úvahu (IBAN po čtveřicích i vcelku je totéž)."""
     def squeezed(value: str) -> str:
-        return re.sub(r"(?<=\d)[ \u00a0](?=\d)", "", value).lower()
+        return _GROUPED.sub(lambda m: m[0].replace(" ", "").replace("\u00a0", ""), value).lower()
 
-    source = squeezed("\n".join([msg.get("subject") or "", msg.get("from") or "", msg.get("to") or "",
-                                  msg.get("cc") or "", msg.get("body") or ""]
-                                 + [f"{name}\n{body}" for name, body in msg.get("attachment_texts", [])]))
-    return all(found[0].rstrip(".,;:") in source for found in EXACT.finditer(squeezed(str(text or ""))))
+    raw = "\n".join([msg.get("subject") or "", msg.get("from") or "", msg.get("to") or "",
+                     msg.get("cc") or "", msg.get("body") or ""]
+                    + [f"{name}\n{body}" for name, body in msg.get("attachment_texts", [])]).lower()
+    source = squeezed(raw)
+    return all((found[0].isdigit() and stands_whole(found[0], raw)) or stands_whole(found[0].rstrip(".,;:"), source)
+               for found in EXACT.finditer(squeezed(str(text or ""))))
 
 
 def evidence(quote, msg: dict) -> str | None:

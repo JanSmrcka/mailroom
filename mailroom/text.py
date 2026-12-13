@@ -155,3 +155,34 @@ def error_line(error: BaseException, limit: int) -> str:
     """První řádek chyby pro uživatele (UI, notifikace)."""
     text = str(error.code) if isinstance(error, SystemExit) else f"{type(error).__name__}: {error}"
     return (text.splitlines() or [""])[0][:limit]
+
+
+def _host_edge(source: str, index: int, step: int) -> bool:
+    """True when the character at index extends a host token in direction step (-1 or +1)."""
+    if not (0 <= index < len(source)):
+        return False
+    ch = source[index]
+    if ch.isalnum() or ch == "_":
+        return True
+    nxt = index + step
+    return ch in ".-" and 0 <= nxt < len(source) and (source[nxt].isalnum() or source[nxt] == "_")
+
+
+def stands_whole(token: str, source: str) -> bool:
+    """True when token occurs on its own, not inside a longer number, address or URL token."""
+    if not token:
+        return False
+    start = 0
+    while (at := source.find(token, start)) >= 0:
+        end = at + len(token)
+        before = source[at - 1] if at else ""
+        if token.isdigit():
+            ok = not (before.isdigit() or (end < len(source) and source[end].isdigit()))
+        elif "@" in token:
+            ok = not (before and re.match(r"[\w.+-]", before)) and not _host_edge(source, end, 1)
+        else:
+            ok = before != "@" and not _host_edge(source, at - 1, -1) and not _host_edge(source, end, 1)
+        if ok:
+            return True
+        start = at + 1
+    return False

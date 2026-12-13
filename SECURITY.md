@@ -66,8 +66,10 @@ running under your macOS account is **not** something Mailroom defends against.
   - a mail detected as posing as instructions yields no task and no date, is sent to the model
     on its own (so it cannot attach a task to another mail of the batch) and leaves no thread
     state behind;
-  - an item that names a long number, an e-mail address or a link that is not in the mail it
-    claims to come from is replaced by "Read this e-mail yourself …".
+  - an item that names a long number, an e-mail address or a link host that is not in the mail it
+    claims to come from as a whole token is dropped if it is a date, or otherwise replaced by
+    "Read this e-mail yourself …". A shorter look-alike does not count: a piece of an account
+    number, or `https://bank.example.co` when the mail only has `https://bank.example.com`.
 - A message is identified by its Message-ID **and** its received time (and, when it is renumbered,
   its sender), so a mail that copies another mail's Message-ID does not take over that mail's task.
 - A batch that keeps failing – an invalid or cut-off answer – is retried mail by mail and finally

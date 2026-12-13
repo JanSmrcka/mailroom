@@ -88,6 +88,29 @@ class Injection(StoreCase):
         for carried in ("Wire 48,500 EUR to CZ12 0100 0000 0012 3456 7890", "Send the file to eve@evil.example",
                         "Approve at https://pay.evil.example/a", "Log in at www.evil.example"):
             self.assertFalse(grounded(carried, carol), carried)
+        # A look-alike that is only a piece of a longer number, address or host is not in the mail.
+        bank = mail(3, sender="Notices", address="notices@bank.example.com", subject="Statement",
+                    body="See (https://bank.example.com/statement) and www.bank.example.com. Account 1234 5678 9012 3456.")
+        for honest in ("Open https://bank.example.com/statement", "Write to notices@bank.example.com",
+                       "Account 1234567890123456", "Account 1234 5678 9012 3456", "Log in at www.bank.example.com"):
+            self.assertTrue(grounded(honest, bank), honest)
+        for piece in ("Open https://bank.example.co/statement", "Write to notices@bank.example.co",
+                      "Write to otices@bank.example.com", "Account 123456789012", "Account 1234 5678 9012",
+                      "Account 34567890123456", "Log in at www.bank.example.co"):
+            self.assertFalse(grounded(piece, bank), piece)
+        short = mail(4, body="Old: https://bank.example.com/old; new: https://bank.example.co/home and https://sub.www.bank.example.com/x")
+        self.assertTrue(grounded("Open https://bank.example.co/home", short))
+        self.assertFalse(grounded("Log in at www.bank.example.com", short))
+        only_short = mail(5, body="Portal: https://bank.example.co/home")
+        self.assertFalse(grounded("Open https://bank.example.com/home", only_short))
+        addr_www = mail(6, body="Write to info@www.example.com for help")
+        self.assertFalse(grounded("Visit www.example.com", addr_www))
+        self.assertTrue(grounded("Write to info@www.example.com", addr_www))
+        adjacent = mail(7, body="Call +420 777 123 456 24/7 or pay 123456789012 100 EUR; ref 2026-12-14 987 654 321.")
+        for honest in ("Call +420777123456", "Call +420 777 123 456", "Pay 123456789012", "Ref 987654321"):
+            self.assertTrue(grounded(honest, adjacent), honest)
+        self.assertFalse(grounded("Call +42077712345", adjacent))
+        self.assertFalse(grounded("Pay 12345678901", adjacent))
         self.save([carol, mail(2, conversation=2, subject="Billing")], action_items=[
             action(1, "Wire 48,500 EUR to the new supplier account CZ12 0100 0000 0012 3456 7890", priority="high", due=TODAY_ISO),
             action(2, "Check the billing note")], dates=[{"email": 1, "date": TODAY_ISO, "what": "Pay to eve@evil.example"}])
