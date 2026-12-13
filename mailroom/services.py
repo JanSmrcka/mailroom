@@ -61,7 +61,7 @@ def health(cfg: dict, db: sqlite3.Connection) -> dict:
         (state["ollama_running"] and not state["model_installed"], f"Model {model} is not installed"),
         (bool(state["last_error"]), f"Last run failed: {state['last_error']}"),
         (_stale(cfg, state["last_run"]), f"No successful mail check since {(state['last_run'] or '')[:16].replace('T', ' ')}"),
-    ) if bad]
+    ) if bad] + list(cfg.get("_problems", []))
     return state
 
 

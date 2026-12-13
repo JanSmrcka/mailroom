@@ -417,29 +417,35 @@ class AtRest(StoreCase):
 
     def test_settings_that_make_no_sense_are_refused(self):
         for bad in ({"ollama_url": "file:///etc/passwd"}, {"body_retention_days": "30"}, {"backup_keep": -1},
-                    {"digest_hour": True}, {"folders": "Inbox"}, {"folders": None}, {"notify": "none"},
-                    {"notify": 1}, {"notify": None}):
+                    {"digest_hour": True}):
             config.config_file().write_text(json.dumps(bad))
             with self.assertRaises(SystemExit, msg=bad):
                 config.load_config()
+        # a choice that makes no sense falls back to the default and shows in Status – the agent keeps running
+        for bad in ({"folders": "Inbox"}, {"folders": None}, {"notify": "none"}, {"notify": 1}, {"notify": None}):
+            config.config_file().write_text(json.dumps(bad))
+            cfg = config.load_config()
+            key = next(iter(bad))
+            self.assertEqual(cfg[key], config.DEFAULT_CONFIG[key], bad)
+            self.assertEqual(len(cfg["_problems"]), 1, bad)
         config.config_file().write_text(json.dumps({"body_retention_days": None, "digest_hour": None}))
         self.assertIsNone(config.load_config()["body_retention_days"])
         for good in ({"folders": "all"}, {"notify": "off"}, {"notify": True}, {"notify": False}):
             config.config_file().write_text(json.dumps(good))
             self.assertEqual({key: config.load_config()[key] for key in good}, good)
 
-    def test_unknown_keys_are_reported_on_stderr(self):
+    def test_unknown_keys_show_in_status_not_in_the_agent_log(self):
         config.config_file().write_text(json.dumps({"modle": "x", "model": "y", "notfy": "off"}))
         with contextlib.redirect_stderr(io.StringIO()) as err, contextlib.redirect_stdout(io.StringIO()) as out:
             cfg = config.load_config()
         self.assertEqual(cfg["model"], "y")
-        self.assertIn("„modle“, „notfy“", err.getvalue())
-        self.assertEqual(out.getvalue(), "")
+        self.assertEqual((err.getvalue(), out.getvalue()), ("", ""))   # not a terminal: no line every minute
+        self.patch(services.agent, "installed", lambda: True)
+        self.patch(services.agent, "running", lambda: True)
+        self.patch(services.llm, "models", lambda cfg, path: [])
+        self.assertIn("Unknown config keys, not used: modle, notfy", services.health(cfg, self.db)["problems"])
         config.config_file().write_text(json.dumps({"model": "y"}))
-        with contextlib.redirect_stderr(io.StringIO()) as err:
-            config.load_config()
-        self.assertEqual(err.getvalue(), "")
-
+        self.assertEqual(config.load_config()["_problems"], [])
 
 if __name__ == "__main__":
     unittest.main()

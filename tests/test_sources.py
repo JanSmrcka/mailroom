@@ -147,6 +147,12 @@ class AccountSwitch(StoreCase):
         cfg = {**self.cfg, "accounts_off": ["Gmail"]}
         self.assertEqual(feedback.suggestions(self.scope(cfg), now), [])
 
+    def test_with_the_old_filter_a_thread_with_a_message_of_no_account_is_off(self):
+        self.save([mail(1, account="Work"), mail(2, conversation=2, account="")])
+        filtered = store.Scope(self.db, {**self.cfg, "account_filter": "work"})
+        self.assertEqual(filtered.off_threads(), {2})           # unknown origin: not shown to the model
+        self.assertEqual(store.Scope(self.db, self.cfg).off_threads(), set())
+
     def test_cli_takes_only_a_sane_account_name(self):
         for rest in (["off"], ["maybe", "Gmail"], ["off", ""], ["off", "Gmail\nWork"], ["off", " Gmail"]):
             with self.assertRaises(SystemExit, msg=rest):

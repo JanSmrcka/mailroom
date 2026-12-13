@@ -131,8 +131,15 @@ class Scope:
         return {"off": self.off, **values}
 
     def off_threads(self) -> set[int]:
-        """Conversations with a stored message from an account that is off."""
-        return {c for (c,) in self.db.execute(OFF_THREADS, self.params())}
+        """Conversations with a stored message from an account that is off. With `account_filter` set,
+        a message without an account (stored before accounts were) counts as off too."""
+        from .sources import account_on
+        found = {c for (c,) in self.db.execute(OFF_THREADS, self.params())}
+        if not account_on(self.cfg, ""):
+            found |= {c for (c,) in self.db.execute(
+                "SELECT DISTINCT conversation FROM messages WHERE conversation IS NOT NULL "
+                "AND COALESCE(account, '') = ''")}
+        return found
 
 
 # day of the run whose note the item belongs to (in queries with `runs r`)

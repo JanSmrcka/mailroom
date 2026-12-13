@@ -150,11 +150,21 @@ def load_config() -> dict:
         raise SystemExit(f"Konfigurace {path} nejde načíst: {e}")
     if not isinstance(data, dict):
         raise SystemExit(f"Konfigurace {path} musí být objekt JSON ({{ … }}).")
+    cfg = {**DEFAULT_CONFIG, **data}
+    # Mistakes that need not stop the agent: shown in Status (services.health), printed only in a terminal
+    # (not every minute into the agent's log, nor before every error in Raycast)
+    problems = []
     unknown = sorted(set(data) - set(DEFAULT_CONFIG))
     if unknown:  # a typo would otherwise silently leave the default in place
-        print(f"Konfigurace {path}: neznámé klíče {', '.join(f'„{k}“' for k in unknown)} – nepoužijí se.",
-              file=sys.stderr)
-    cfg = {**DEFAULT_CONFIG, **data}
+        problems.append(f"Unknown config keys, not used: {', '.join(unknown)}")
+    for key in CHOICES:
+        value = cfg[key]
+        if not ((key == "notify" and isinstance(value, bool)) or value in CHOICES[key]):
+            problems.append(f"Config \"{key}\" has an invalid value; using \"{DEFAULT_CONFIG[key]}\"")
+            cfg[key] = DEFAULT_CONFIG[key]
+    cfg["_problems"] = problems
+    if problems and sys.stderr.isatty():
+        print("\n".join(problems), file=sys.stderr)
     for key in LISTS:
         cfg[key] = [cfg[key]] if isinstance(cfg[key], str) else cfg[key]
         if not isinstance(cfg[key], list) or not all(isinstance(x, str) for x in cfg[key]):
@@ -166,10 +176,6 @@ def load_config() -> dict:
         if cfg[key] is not None and (isinstance(cfg[key], bool) or not isinstance(cfg[key], (int, float))
                                      or cfg[key] < 0):
             raise SystemExit(f"Konfigurace {path}: „{key}“ musí být nezáporné číslo nebo null.")
-    if cfg["folders"] not in CHOICES["folders"]:
-        raise SystemExit(f"Konfigurace {path}: „folders“ je \"inbox\" (jen doručená pošta) nebo \"all\".")
-    if not (isinstance(cfg["notify"], bool) or cfg["notify"] in CHOICES["notify"]):
-        raise SystemExit(f"Konfigurace {path}: „notify“ je \"actions\", \"all\" nebo \"off\".")
     review = cfg["review"]
 
     def within(value, low: int, high: int) -> bool:
