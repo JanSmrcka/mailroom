@@ -108,6 +108,17 @@ BRIEFS = "2"
 CLOSABLE = "('action', 'invite', 'promise')"
 # item order: high priority first (ORDER BY)
 BY_PRIORITY = "CASE i.priority WHEN 'high' THEN 0 WHEN 'low' THEN 2 ELSE 1 END"
+# rows of an account that is off are left out (needs `messages m`); the parameter is hidden_accounts()
+SHOWN = "COALESCE(m.account, '') NOT IN (SELECT value FROM json_each(?))"
+
+
+def hidden_accounts(db: sqlite3.Connection, cfg: dict) -> str:
+    """JSON list of the stored account names that are off – the parameter of SHOWN."""
+    from .sources import account_on
+    return json.dumps([a for (a,) in db.execute("SELECT DISTINCT account FROM messages WHERE account != ''")
+                       if not account_on(cfg, a)], ensure_ascii=False)
+
+
 # day of the run whose note the item belongs to (in queries with `runs r`)
 RUN_DAY = "substr(r.at, 1, 10)"
 

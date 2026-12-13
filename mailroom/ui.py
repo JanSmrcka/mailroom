@@ -9,7 +9,7 @@ import json
 import sqlite3
 
 from . import config, feedback, jobs, meetings, notes, services
-from .store import BY_PRIORITY, CLOSABLE, RUN_DAY, get_meta, opened
+from .store import BY_PRIORITY, CLOSABLE, RUN_DAY, SHOWN, get_meta, hidden_accounts, opened
 from .sources import account_on
 from .text import excerpt, thread_title
 
@@ -33,7 +33,7 @@ def state(cfg: dict, now: dt.datetime | None = None) -> dict:
         notes.import_notes(db, cfg)
         note = notes.latest_note(cfg)
         names = account_names(cfg, db)
-        off = [n for n in names if not account_on(cfg, n)]
+        off = hidden_accounts(db, cfg)
         shown = functools.partial(_visible_items, db, off=off)
         actions = shown("WHERE i.kind = 'action' AND i.status = 'open' AND i.snoozed_until IS NULL "
                         f"ORDER BY i.replied_at IS NOT NULL, {BY_PRIORITY}, i.due IS NULL, i.due, m.received DESC")
@@ -53,8 +53,8 @@ def state(cfg: dict, now: dt.datetime | None = None) -> dict:
             "invites": shown("WHERE i.kind = 'invite' AND i.status = 'open' ORDER BY i.due IS NULL, i.due"),
             "waiting": [dict(r, late=r["sent_at"] <= late) for r in db.execute(
                 "SELECT w.* FROM waiting w LEFT JOIN messages m ON m.id = w.message_id "
-                f"WHERE w.status = 'open' AND {HIDDEN} ORDER BY w.sent_at", (json.dumps(off),))],
-            "meetings": meetings.stored(db, now),
+                f"WHERE w.status = 'open' AND {SHOWN} ORDER BY w.sent_at", (off,))],
+            "meetings": meetings.stored(db, now, off),
             "upcoming": shown("WHERE i.kind = 'date' AND substr(i.due, 1, 10) >= ? "
                               "GROUP BY i.due, i.text ORDER BY i.due LIMIT 20", today),
             "important": shown(f"WHERE i.kind = 'important' AND r.at >= ? ORDER BY {BY_PRIORITY}, "
@@ -69,10 +69,6 @@ def state(cfg: dict, now: dt.datetime | None = None) -> dict:
             "quality": feedback.quality(db, now),
             "accounts": accounts(cfg, names),
         }
-
-
-# an item (waiting) from a disabled account is not shown; parameter = JSON list of disabled account names
-HIDDEN = "COALESCE(m.account, '') NOT IN (SELECT value FROM json_each(?))"
 
 
 def account_names(cfg: dict, db: sqlite3.Connection) -> set[str]:
@@ -102,9 +98,9 @@ def set_account(cfg: dict, name: str, on: bool) -> dict:
     return {"name": name, "on": on}
 
 
-def _visible_items(db: sqlite3.Connection, where: str, *args, off: list[str]) -> list[dict]:
+def _visible_items(db: sqlite3.Connection, where: str, *args, off: str) -> list[dict]:
     """Like _items, but without items from disabled accounts (`off`)."""
-    return _items(db, where.replace("WHERE ", f"WHERE {HIDDEN} AND ", 1), json.dumps(off), *args)
+    return _items(db, where.replace("WHERE ", f"WHERE {SHOWN} AND ", 1), off, *args)
 
 
 def _items(db: sqlite3.Connection, where: str, *args) -> list[dict]:

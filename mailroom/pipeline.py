@@ -54,7 +54,7 @@ def tick(db: sqlite3.Connection, cfg: dict, now: dt.datetime) -> None:
 def wake(db: sqlite3.Connection, cfg: dict, now: dt.datetime) -> set[str]:
     """Returns tasks whose snooze expired to the open ones and notifies about them. Returns days to regenerate."""
     woken = tracking.wake(db, now)
-    notifications.notify_woken(cfg, woken)
+    notifications.notify_woken(cfg, [r for r in woken if account_on(cfg, r["account"] or "")])
     return {r["day"] for r in woken}
 
 

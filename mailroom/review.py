@@ -8,7 +8,7 @@ from pathlib import Path
 
 from . import feedback
 from .notes import md, notes_dir, write_note
-from .store import CLOSABLE, get_meta, set_meta
+from .store import CLOSABLE, SHOWN, get_meta, hidden_accounts, set_meta
 
 CLOSED_BY = {"user": "you", "reply": "your reply", "unflag": "flag removed", "expired": "it passed",
              "cancelled": "cancelled"}
@@ -42,12 +42,15 @@ def write(db: sqlite3.Connection, cfg: dict, now: dt.datetime) -> Path:
     def link(row) -> str:
         return f" · [mail]({row['link']})" if row["link"] else ""
 
-    base = ("FROM items i JOIN runs r ON r.id = i.run_id LEFT JOIN messages m ON m.id = i.message_id ")
-    closed = db.execute(f"SELECT i.text, i.status, i.closed_by, m.sender, m.link {base} WHERE i.kind IN {CLOSABLE} "
-                        "AND i.status != 'open' AND i.status_at >= ? ORDER BY i.status_at", (since,)).fetchall()
+    off = hidden_accounts(db, cfg)
+    base = ("FROM items i JOIN runs r ON r.id = i.run_id LEFT JOIN messages m ON m.id = i.message_id "
+            f"WHERE {SHOWN} AND ")
+    closed = db.execute(f"SELECT i.text, i.status, i.closed_by, m.sender, m.link {base} i.kind IN {CLOSABLE} "
+                        "AND i.status != 'open' AND i.status_at >= ? ORDER BY i.status_at", (off, since)).fetchall()
     opened = db.execute(f"SELECT i.text, i.kind, i.snoozed_until, COALESCE(i.created_at, r.at) AS at, m.sender, "
-                        f"m.link {base} WHERE i.kind IN {CLOSABLE} AND i.status = 'open' ORDER BY at").fetchall()
-    waiting = db.execute("SELECT * FROM waiting WHERE status = 'open' ORDER BY sent_at").fetchall()
+                        f"m.link {base} i.kind IN {CLOSABLE} AND i.status = 'open' ORDER BY at", (off,)).fetchall()
+    waiting = db.execute("SELECT w.* FROM waiting w LEFT JOIN messages m ON m.id = w.message_id "
+                         f"WHERE w.status = 'open' AND {SHOWN} ORDER BY w.sent_at", (off,)).fetchall()
     quality = feedback.quality(db, now, days=7)
     judged = quality["real"] + quality["wrong"]
 

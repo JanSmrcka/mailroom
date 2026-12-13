@@ -12,6 +12,7 @@ import re
 import sqlite3
 
 from . import llm, mailbox, prompts
+from .store import SHOWN, hidden_accounts
 from .people import same_person
 from .text import poses_as_instructions
 
@@ -79,8 +80,9 @@ def nudge(db: sqlite3.Connection, cfg: dict, now: dt.datetime, limit: int) -> li
     """Waits past `waiting_days` not yet announced – at most `limit` at once, oldest first;
     the rest come up in later runs. Marks the returned ones as announced."""
     late = (now - dt.timedelta(days=cfg["waiting_days"])).isoformat()
-    rows = db.execute("SELECT * FROM waiting WHERE status = 'open' AND nudged_at IS NULL AND sent_at <= ? "
-                      "ORDER BY sent_at LIMIT ?", (late, limit)).fetchall()
+    rows = db.execute("SELECT w.* FROM waiting w LEFT JOIN messages m ON m.id = w.message_id "
+                      f"WHERE w.status = 'open' AND w.nudged_at IS NULL AND w.sent_at <= ? AND {SHOWN} "
+                      "ORDER BY w.sent_at LIMIT ?", (late, hidden_accounts(db, cfg), limit)).fetchall()
     with db:
         for r in rows:
             db.execute("UPDATE waiting SET nudged_at = ? WHERE id = ?", (now.isoformat(), r["id"]))

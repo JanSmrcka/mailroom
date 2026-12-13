@@ -101,7 +101,7 @@ Details, and how to report a vulnerability: [SECURITY.md](SECURITY.md).
 - [Configuration and model](docs/configuration.md): every option, and the tested setup.
 - [Usage](docs/usage.md): all features, shortcuts, the command line, notes and measuring the model.
 - [Contributing](CONTRIBUTING.md). Help is wanted with mail connectors (IMAP, Microsoft Graph),
-  other local model servers, a UI besides Raycast, packaging, CI, English CLI messages, names and
+  other local model servers, a UI besides Raycast, packaging, English CLI messages, names and
   folders in more languages, and eval samples. Each has a
   [GitHub issue](https://github.com/JanSmrcka/mailroom/issues).
 

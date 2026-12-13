@@ -28,7 +28,8 @@ The Raycast extension needs a recent Node.js (the tests run the TypeScript sourc
 cd raycast && npm install && npm test && npx tsc --noEmit
 ```
 
-Both suites must pass before you open a pull request. There is no CI yet.
+Both suites must pass before you open a pull request. GitHub Actions runs them on macOS (Python 3.9
+and 3.13, Node 22) for every pull request and every push to `main`.
 
 ## How the tests isolate themselves
 

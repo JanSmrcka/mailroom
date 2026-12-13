@@ -11,7 +11,7 @@ from urllib.parse import quote
 
 from . import notifications
 from .people import my_addresses, same_person
-from .store import marks
+from .store import SHOWN, hidden_accounts, marks
 
 CALENDAR_DB = Path.home() / "Library" / "Group Containers" / "group.com.apple.calendar" / "Calendar.sqlitedb"
 APPLE_EPOCH = 978307200  # the calendar counts seconds since 2001-01-01
@@ -58,7 +58,7 @@ def _attendees(con: sqlite3.Connection, event_id: int) -> list[dict]:
     return list(people.values())
 
 
-def related_items(db: sqlite3.Connection, attendees: list[dict]) -> dict[str, list[int]]:
+def related_items(db: sqlite3.Connection, attendees: list[dict], off: str = "[]") -> dict[str, list[int]]:
     """Open tasks from attendees' messages and waits for their reply. An attendee is matched
     by address, else by full name; the reader is not counted among attendees."""
     mine = my_addresses(db)
@@ -71,11 +71,13 @@ def related_items(db: sqlite3.Connection, attendees: list[dict]) -> dict[str, li
     return {
         "actions": [r["id"] for r in db.execute(
             "SELECT i.id, m.sender, m.address FROM items i JOIN messages m ON m.id = i.message_id "
-            "WHERE i.kind = 'action' AND i.status = 'open' AND i.snoozed_until IS NULL AND m.sent = 0")
+            f"WHERE i.kind = 'action' AND i.status = 'open' AND i.snoozed_until IS NULL AND m.sent = 0 AND {SHOWN}",
+            (off,))
             if is_attendee(r["sender"] or "", r["address"] or "")],
         "waiting": [r["id"] for r in db.execute(
             "SELECT w.id, w.recipient, p.address FROM waiting w LEFT JOIN people p ON p.id = w.person_id "
-            "WHERE w.status = 'open'") if is_attendee(r["recipient"], r["address"] or "")],
+            f"LEFT JOIN messages m ON m.id = w.message_id WHERE w.status = 'open' AND {SHOWN}", (off,))
+            if is_attendee(r["recipient"], r["address"] or "")],
     }
 
 
@@ -92,7 +94,7 @@ def prep_meetings(db: sqlite3.Connection, cfg: dict, now: dt.datetime, meetings:
             continue
         if db.execute("SELECT notified FROM meetings WHERE key = ?", (m["key"],)).fetchone()[0]:
             continue
-        related = related_items(db, m["attendees"])
+        related = related_items(db, m["attendees"], hidden_accounts(db, cfg))
         if not (related["actions"] or related["waiting"]):
             continue
         notifications.notify(cfg, f"In {round(left)} min · {m['title']}", " · ".join(filter(None, [
@@ -115,12 +117,12 @@ def _remember(db: sqlite3.Connection, meetings: list[dict]) -> None:
                        (m["key"], m["title"], m["start"].isoformat(), json.dumps(m["attendees"], ensure_ascii=False)))
 
 
-def stored(db: sqlite3.Connection, now: dt.datetime) -> list[dict]:
+def stored(db: sqlite3.Connection, now: dt.datetime, off: str = "[]") -> list[dict]:
     """Stored meetings from now on, with what is pending with attendees (for the UI)."""
     out = []
     for m in db.execute("SELECT * FROM meetings WHERE start > ? ORDER BY start", (now.isoformat(),)):
         attendees = json.loads(m["attendees"])
         out.append({"key": m["key"], "title": m["title"], "start": m["start"],
                     "attendees": [p["name"] or p["email"] for p in attendees],
-                    **related_items(db, attendees)})
+                    **related_items(db, attendees, off)})
     return out

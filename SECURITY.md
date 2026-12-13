@@ -37,8 +37,8 @@ running under your macOS account is **not** something Mailroom defends against.
 - An account in `accounts_off` is not read: its message files are not opened and none of its mail
   goes to the model, also not as thread context for a reply check or a thread summary. What was
   stored before it was switched off stays in the database and is not deleted: its items are left
-  out of Mail Actions and the menu bar, but older notes, the weekly review, notifications and the
-  people view can still show them. No draft or follow-up is written from it, and a thread that
+  out of Raycast, notifications, the morning digest and the weekly review, but daily notes written
+  before stay as they are. No draft or follow-up is written from it, and a thread that
   touches it gives the model neither its stored messages nor its thread state. An account whose
   name cannot be read is not read at all while any account is off. An account added to Mail later
   is read until you switch it off. When an account is switched on again, its mail of the last

@@ -10,7 +10,7 @@ import subprocess
 from urllib.parse import quote
 
 from . import config, feedback
-from .store import BY_PRIORITY, get_meta, set_meta
+from .store import BY_PRIORITY, SHOWN, get_meta, hidden_accounts, set_meta
 
 # where a click on a notification without its own e-mail leads: the task list in Raycast
 def _extension_url() -> str:
@@ -98,15 +98,18 @@ def digest(db: sqlite3.Connection, cfg: dict, now: dt.datetime) -> None:
     if hour is None or now.hour < hour or get_meta(db, "last_digest") == today:
         return
 
+    off = hidden_accounts(db, cfg)
+
     def count(sql: str, *args) -> int:
         return db.execute(sql, args).fetchone()[0]
 
-    opened = count("SELECT count(*) FROM items WHERE kind = 'action' AND status = 'open' AND replied_at IS NULL "
-                   "AND snoozed_until IS NULL")
-    due = count("SELECT count(*) FROM items WHERE kind = 'action' AND status = 'open' AND replied_at IS NULL "
-                "AND snoozed_until IS NULL AND due <= ?", today)
-    waiting = count("SELECT count(*) FROM waiting WHERE status = 'open' AND sent_at <= ?",
-                    (now - dt.timedelta(days=cfg["waiting_days"])).isoformat())
+    tasks = ("SELECT count(*) FROM items i LEFT JOIN messages m ON m.id = i.message_id WHERE i.kind = 'action' "
+             f"AND i.status = 'open' AND i.replied_at IS NULL AND i.snoozed_until IS NULL AND {SHOWN}")
+    opened = count(tasks, off)
+    due = count(tasks + " AND i.due <= ?", off, today)
+    waiting = count("SELECT count(*) FROM waiting w LEFT JOIN messages m ON m.id = w.message_id "
+                    f"WHERE w.status = 'open' AND w.sent_at <= ? AND {SHOWN}",
+                    (now - dt.timedelta(days=cfg["waiting_days"])).isoformat(), off)
     week = feedback.quality(db, now, days=7) if now.isoweekday() == 1 else None  # on Mondays also how the model sorted
     judged = week and week["real"] + week["wrong"]
     if opened or waiting or judged:

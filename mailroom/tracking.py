@@ -16,7 +16,7 @@ import re
 import sqlite3
 
 from . import mailbox
-from .store import RUN_DAY, close_item, get_meta, set_meta
+from .store import RUN_DAY, SHOWN, close_item, get_meta, hidden_accounts, set_meta
 from .text import fold, has_passed, thread_title
 
 # subject of a reply to an invitation, as Mail/Outlook sends it
@@ -140,7 +140,8 @@ def wake(db: sqlite3.Connection, now: dt.datetime) -> list[sqlite3.Row]:
     """Tasks snoozed until a moment that has come return to the open ones. Returns them
     (id, text, sender, link, day) so they can be announced and their note regenerated."""
     rows = db.execute(
-        f"SELECT i.id, i.text, m.sender, m.link, {RUN_DAY} AS day FROM items i JOIN runs r ON r.id = i.run_id "
+        f"SELECT i.id, i.text, m.sender, m.link, m.account, {RUN_DAY} AS day "
+        "FROM items i JOIN runs r ON r.id = i.run_id "
         "LEFT JOIN messages m ON m.id = i.message_id WHERE i.status = 'open' AND i.snoozed_until IS NOT NULL "
         "AND i.snoozed_until != 'thread' AND i.snoozed_until <= ?", (f"{now:%Y-%m-%dT%H:%M}",)).fetchall()
     with db:  # coming back from a snooze is movement: the "still stands?" question counts from it
@@ -213,8 +214,8 @@ def stale_tasks(db: sqlite3.Connection, cfg: dict, now: dt.datetime) -> list[sql
     rows = db.execute(
         "SELECT i.id, i.text, m.sender FROM items i JOIN runs r ON r.id = i.run_id "
         "LEFT JOIN messages m ON m.id = i.message_id WHERE i.kind = 'action' AND i.status = 'open' "
-        f"AND i.snoozed_until IS NULL AND {TOUCHED} <= ? AND (i.asked_at IS NULL OR i.asked_at < {TOUCHED})",
-        (limit,)).fetchall()
+        f"AND i.snoozed_until IS NULL AND {TOUCHED} <= ? AND (i.asked_at IS NULL OR i.asked_at < {TOUCHED}) "
+        f"AND {SHOWN}", (limit, hidden_accounts(db, cfg))).fetchall()
     with db:
         for r in rows:
             db.execute("UPDATE items SET asked_at = ? WHERE id = ?", (now.isoformat(), r["id"]))

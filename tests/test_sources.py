@@ -1,11 +1,13 @@
 """Mail sources and disabling accounts."""
 import contextlib
+import datetime as dt
 import io
 import json
 import types
 
 from helpers import NOW, PipelineCase, StoreCase, action, mail
-from mailroom import cli, config, drafts, mailbox, pipeline, sources, store, ui
+from mailroom import (cli, config, directory, drafts, mailbox, meetings, notifications, pipeline, review, sources,
+                      store, tracking, ui, waiting)
 from mailroom.sources import account_on
 
 REAL_GET = sources.get   # StoreCase replaces it in tests
@@ -101,6 +103,39 @@ class AccountSwitch(StoreCase):
         self.assertIn("Can you deploy?", user)
         self.assertNotIn("Gmail private body", user)    # earlier message of the thread, account off
         self.assertNotIn("Gmail secret state", user)    # thread state touching that account
+
+    def test_items_of_an_account_that_is_off_show_up_nowhere(self):
+        week_ago = NOW - dt.timedelta(days=20)
+        self.save([mail(1, address="bob@x", sender="Bob"),
+                   mail(2, conversation=2, account="Gmail", address="bob@x", sender="Bob", subject="Shoes"),
+                   mail(3, conversation=3, sent=True, account="Gmail", subject="Shoes question")],
+                  action_items=[action(1, "Deploy"), action(2, "Buy shoes")],
+                  waiting_for=[{"email": 3, "who": "Bob", "what": "Shoe size"}], now=week_ago)
+        with self.db:
+            self.db.execute("UPDATE items SET snoozed_until = '2026-12-01T08:00' WHERE text = 'Buy shoes'")
+        cfg = {**self.cfg, "accounts_off": ["Gmail"], "digest_hour": 0}
+        self.patch(meetings, "my_addresses", lambda db: set())
+        seen = []
+        everything = lambda: " ".join(map(str, seen + self.notified))
+
+        pipeline.wake(self.db, cfg, NOW)   # woken, but not announced
+        seen.append([r["text"] for r in tracking.stale_tasks(self.db, cfg, NOW)])
+        seen.append([r["question"] for r in waiting.nudge(self.db, cfg, NOW, 10)])
+        notifications.digest(self.db, cfg, NOW)
+        seen.append(review.write(self.db, cfg, NOW).read_text())
+        seen.append(directory.people(cfg))
+        bob = directory.person(cfg, "bob@x", NOW)
+        seen.append(bob)
+        bob_attends = [{"name": "Bob", "email": "bob@x"}]
+        seen.append(meetings.related_items(self.db, bob_attends, store.hidden_accounts(self.db, cfg)))
+        self.assertIn("Deploy", everything())
+        for secret in ("Buy shoes", "Shoe size", "Shoes"):
+            self.assertNotIn(secret, everything(), secret)
+        self.assertEqual([a["text"] for a in bob["actions"]], ["Deploy"])
+        self.assertEqual([p["waiting"] for p in directory.people(cfg) if p["address"] == "bob@x"], [0])
+        # control: with the account on, the same views do show it
+        self.assertIn("Buy shoes", str(directory.person(self.cfg, "bob@x", NOW)["actions"]))
+        self.assertIn("Shoe size", review.write(self.db, self.cfg, NOW).read_text())
 
     def test_cli_takes_only_a_sane_account_name(self):
         for rest in (["off"], ["maybe", "Gmail"], ["off", ""], ["off", "Gmail\nWork"], ["off", " Gmail"]):
