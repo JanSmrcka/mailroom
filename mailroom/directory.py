@@ -10,9 +10,10 @@ from . import meetings
 from .people import same_person
 from .store import SHOWN, hidden_accounts, opened
 
-X_SHOWN = SHOWN.replace("m.account", "x.account")  # the same filter on a subquery's `messages x`
 from .text import thread_title
 from .ui import _items
+
+X_SHOWN = SHOWN.replace("m.account", "x.account")  # the same filter on a subquery's `messages x`
 
 RECENT_DAYS = 30  # how far back „shared threads“ and „recent messages“ reach
 
