@@ -12,6 +12,7 @@ import {
   refreshMenu,
   removeRule,
   ruleText,
+  setAccount,
   writeReview,
 } from "./lib";
 import { checkMail } from "./mail";
@@ -196,6 +197,40 @@ export default function Command() {
                 </ActionPanel>
               }
             />
+          </List.Section>
+          <List.Section title="Mail Accounts" subtitle="↵ turns reading on or off">
+            {!data?.accounts?.length && (
+              <List.Item
+                icon={Icon.Envelope}
+                title="No accounts yet"
+                subtitle="they show up after the next mail check"
+                actions={<ActionPanel>{files}</ActionPanel>}
+              />
+            )}
+            {data?.accounts?.map((a) => (
+              <List.Item
+                key={a.name}
+                icon={{ source: Icon.Envelope, tintColor: a.on ? Color.Green : Color.SecondaryText }}
+                title={a.name}
+                subtitle={a.on ? "read" : "off – not read, nothing goes to the model, its items are hidden"}
+                actions={
+                  <ActionPanel>
+                    <Action
+                      title={a.on ? "Turn Off" : "Turn On"}
+                      icon={a.on ? Icon.XMarkCircle : Icon.CheckCircle}
+                      onAction={() =>
+                        run(
+                          a.on ? `Turning off ${a.name}…` : `Turning on ${a.name}…`,
+                          () => setAccount(a.name, !a.on),
+                          200,
+                        )
+                      }
+                    />
+                    {files}
+                  </ActionPanel>
+                }
+              />
+            ))}
           </List.Section>
           <List.Section title="Rules" subtitle="created with ⌘↵ on an item">
             {data?.rules.map((r) => (

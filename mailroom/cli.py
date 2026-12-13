@@ -23,6 +23,8 @@ Příkazy pro UI (výsledek je JSON na výstupu):
     draft ID / followup ID         koncept odpovědi / připomínky
     catchup ID [force] [waiting]   shrnutí celého vlákna položky (waiting = ID je čekání)
     rule mute|fyi|high ID          pravidlo z položky;  rule remove ID_PRAVIDLA
+    accounts                       účty a jestli se čtou
+    account on|off NÁZEV           zapnout / vypnout čtení účtu (vypnutý nejde modelu vůbec)
     agent start|stop, ollama start|stop|unload
     restore [YYYY-MM-DD]           vrátit databázi ze zálohy (bez data z nejnovější)
 """
@@ -43,7 +45,7 @@ from .text import error_line
 
 COMMANDS = ["run", "items", "done", "reopen", "dismiss", "undo", "keep", "unwait", "rewait", "snooze", "wake", "due", "task", "draft",
             "followup", "catchup", "people", "person", "meeting", "suggest", "review", "rule", "agent", "ollama",
-            "restore"]
+            "restore", "accounts", "account"]
 
 
 def main() -> None:
@@ -151,6 +153,18 @@ def _command(cfg: dict, command: str, rest: list[str]):
             raise SystemExit("Použití: rule mute|fyi|high ID_POLOŽKY, rule remove ID_PRAVIDLA")
         name, number = rest[0], _number(command, rest[1:])
         return rules.remove_rule(number) if name == "remove" else rules.add_rule(cfg, name, number)
+    if command == "accounts":
+        with store.opened() as db:
+            names = ui.account_names(cfg, db)
+        try:
+            names |= set(mailbox.accounts(cfg))  # z Terminálu s přístupem k Mailu i účty, které agent ještě neviděl
+        except (SystemExit, sqlite3.Error):
+            pass
+        return ui.accounts(cfg, names)
+    if command == "account":
+        if len(rest) != 2 or rest[0] not in ("on", "off") or not _account_name(rest[1]):
+            raise SystemExit("Použití: account on|off NÁZEV_ÚČTU")
+        return ui.set_account(cfg, rest[1], rest[0] == "on")
     if command == "people":
         return directory.people(cfg)
     if command == "meeting":
@@ -197,6 +211,11 @@ def _command(cfg: dict, command: str, rest: list[str]):
     if command in ("unwait", "rewait"):
         return ui.unwait(number, back=command == "rewait")
     return ui.set_status(cfg, number, ui.STATUSES[command])
+
+
+def _account_name(name: str) -> bool:
+    """Název účtu, jak ho ukazuje Mail: jeden řádek rozumné délky."""
+    return 0 < len(name) <= 200 and name.isprintable() and name.strip() == name
 
 
 def _number(command: str, rest: list[str]) -> int:

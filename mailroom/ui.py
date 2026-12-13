@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import contextlib
 import datetime as dt
+import functools
 import json
 import sqlite3
 
-from . import feedback, jobs, meetings, notes, services
-from .store import BY_PRIORITY, CLOSABLE, RUN_DAY, opened
+from . import config, feedback, jobs, meetings, notes, services
+from .store import BY_PRIORITY, CLOSABLE, RUN_DAY, get_meta, opened
+from .sources import account_on
 from .text import excerpt, thread_title
 
 ITEM_SQL = ("SELECT i.id, i.kind, i.text, i.due, COALESCE(i.priority, 'normal') AS priority, i.status, "
@@ -30,8 +32,11 @@ def state(cfg: dict, now: dt.datetime | None = None) -> dict:
     with opened() as db:
         notes.import_notes(db, cfg)
         note = notes.latest_note(cfg)
-        actions = _items(db, "WHERE i.kind = 'action' AND i.status = 'open' AND i.snoozed_until IS NULL "
-                             f"ORDER BY i.replied_at IS NOT NULL, {BY_PRIORITY}, i.due IS NULL, i.due, m.received DESC")
+        names = account_names(cfg, db)
+        off = [n for n in names if not account_on(cfg, n)]
+        shown = functools.partial(_visible_items, db, off=off)
+        actions = shown("WHERE i.kind = 'action' AND i.status = 'open' AND i.snoozed_until IS NULL "
+                        f"ORDER BY i.replied_at IS NOT NULL, {BY_PRIORITY}, i.due IS NULL, i.due, m.received DESC")
         for a in actions:  # dlouho bez pohybu: UI se zeptá, jestli ještě platí
             a["stale"] = max(a["created"], a["status_at"] or "", a["kept_at"] or "") <= stale
         return {
@@ -40,28 +45,62 @@ def state(cfg: dict, now: dt.datetime | None = None) -> dict:
             "suggestions": feedback.suggestions(db, now),
             "actions": actions,
             # odložené: nejdřív ty s datem návratu, pak „než se ve vlákně něco stane“
-            "snoozed": _items(db, "WHERE i.kind = 'action' AND i.status = 'open' AND i.snoozed_until IS NOT NULL "
-                                  "ORDER BY i.snoozed_until = 'thread', i.snoozed_until"),
+            "snoozed": shown("WHERE i.kind = 'action' AND i.status = 'open' AND i.snoozed_until IS NOT NULL "
+                             "ORDER BY i.snoozed_until = 'thread', i.snoozed_until"),
             # co jsem komu slíbil ve své odeslané poště; vede se zvlášť, ať to neplete úkoly
-            "promises": _items(db, "WHERE i.kind = 'promise' AND i.status = 'open' "
-                                   "ORDER BY i.due IS NULL, i.due, m.received DESC"),
-            "invites": _items(db, "WHERE i.kind = 'invite' AND i.status = 'open' ORDER BY i.due IS NULL, i.due"),
-            "waiting": [dict(r, late=r["sent_at"] <= late)
-                        for r in db.execute("SELECT * FROM waiting WHERE status = 'open' ORDER BY sent_at")],
+            "promises": shown("WHERE i.kind = 'promise' AND i.status = 'open' "
+                              "ORDER BY i.due IS NULL, i.due, m.received DESC"),
+            "invites": shown("WHERE i.kind = 'invite' AND i.status = 'open' ORDER BY i.due IS NULL, i.due"),
+            "waiting": [dict(r, late=r["sent_at"] <= late) for r in db.execute(
+                "SELECT w.* FROM waiting w LEFT JOIN messages m ON m.id = w.message_id "
+                f"WHERE w.status = 'open' AND {HIDDEN} ORDER BY w.sent_at", (json.dumps(off),))],
             "meetings": meetings.stored(db, now),
-            "upcoming": _items(db, "WHERE i.kind = 'date' AND substr(i.due, 1, 10) >= ? "
-                                   "GROUP BY i.due, i.text ORDER BY i.due LIMIT 20", today),
-            "important": _items(db, f"WHERE i.kind = 'important' AND r.at >= ? ORDER BY {BY_PRIORITY}, "
-                                    "m.received DESC LIMIT 20", f"{now.date() - dt.timedelta(days=2)}"),
+            "upcoming": shown("WHERE i.kind = 'date' AND substr(i.due, 1, 10) >= ? "
+                              "GROUP BY i.due, i.text ORDER BY i.due LIMIT 20", today),
+            "important": shown(f"WHERE i.kind = 'important' AND r.at >= ? ORDER BY {BY_PRIORITY}, "
+                               "m.received DESC LIMIT 20", f"{now.date() - dt.timedelta(days=2)}"),
             # vše za poslední týden (a všechny otevřené úkoly) pro pohled po konverzacích
-            "recent": _items(db, f"WHERE i.status != 'dismissed' AND (r.at >= ? OR (i.kind IN {CLOSABLE} "
-                                 "AND i.status = 'open')) ORDER BY m.received DESC, i.id",
-                             f"{now.date() - dt.timedelta(days=7)}"),
-            "done": _items(db, f"WHERE i.kind IN {CLOSABLE} AND i.status != 'open' "
-                               "ORDER BY i.status_at DESC LIMIT 15"),
+            "recent": shown(f"WHERE i.status != 'dismissed' AND (r.at >= ? OR (i.kind IN {CLOSABLE} "
+                            "AND i.status = 'open')) ORDER BY m.received DESC, i.id",
+                            f"{now.date() - dt.timedelta(days=7)}"),
+            "done": shown(f"WHERE i.kind IN {CLOSABLE} AND i.status != 'open' "
+                          "ORDER BY i.status_at DESC LIMIT 15"),
             "rules": [dict(r) for r in db.execute("SELECT * FROM rules ORDER BY id DESC")],
             "quality": feedback.quality(db, now),
+            "accounts": accounts(cfg, names),
         }
+
+
+# položka (čekání) z vypnutého účtu se neukazuje; parametr = JSON seznam názvů vypnutých účtů
+HIDDEN = "COALESCE(m.account, '') NOT IN (SELECT value FROM json_each(?))"
+
+
+def account_names(cfg: dict, db: sqlite3.Connection) -> set[str]:
+    """Názvy účtů: co naposledy viděl agent (UI samo poštu číst nesmí), co je v databázi
+    a co je vypnuté v konfiguraci."""
+    names = {a for a in json.loads(get_meta(db, "accounts") or "[]") if isinstance(a, str)}
+    names |= {r[0] for r in db.execute("SELECT DISTINCT account FROM messages WHERE account != ''")}
+    return names | set(cfg["accounts_off"])
+
+
+def accounts(cfg: dict, names: set[str]) -> list[dict]:
+    """Účty pro přepínač v UI (bez rozdílu velikosti písmen jednou); `on` = čte se."""
+    unique = {n.casefold(): n for n in sorted(names, reverse=True)}
+    return [{"name": n, "on": account_on(cfg, n)} for n in sorted(unique.values(), key=str.casefold)]
+
+
+def set_account(cfg: dict, name: str, on: bool) -> dict:
+    """Zapne/vypne čtení účtu. Agent se při příštím ťuknutí do schránky podívá znovu."""
+    with opened() as db:
+        config.set_account(name, on, account_names(cfg, db))
+        with db:
+            db.execute("DELETE FROM meta WHERE key = 'mail_state'")
+    return {"name": name, "on": on}
+
+
+def _visible_items(db: sqlite3.Connection, where: str, *args, off: list[str]) -> list[dict]:
+    """Jako _items, ale bez položek z vypnutých účtů (`off`)."""
+    return _items(db, where.replace("WHERE ", f"WHERE {HIDDEN} AND ", 1), json.dumps(off), *args)
 
 
 def _items(db: sqlite3.Connection, where: str, *args) -> list[dict]:

@@ -73,7 +73,11 @@ A launchd agent runs `mailroom.py` every minute (default `schedule`). Each run:
    one. Unchanged: only time-driven work happens (`pipeline.tick` – snoozes, expired invitations,
    meeting reminders, digest, backup). Mail is not read and the model is not called.
 2. Changed: `intake` picks the messages the database does not know yet, plus your sent mail as
-   context. Which messages exist comes from Mail's `Envelope Index`, content from `.emlx` files.
+   context. Mail is read only through `mailroom/mailbox.py`, which hands the work to a mail source
+   (`mailroom/sources/`) and drops anything from an account that is switched off. The only source
+   today is Apple Mail: which messages exist comes from its `Envelope Index`, content from `.emlx`
+   files. Another source (IMAP, Microsoft Graph) is a new module with the same functions
+   (`sources.MailSource`).
 3. `summarize` packs the messages into batches that fit `num_ctx` and asks the model for JSON
    matching a schema. References to messages are validated; skipped messages are asked about again.
 4. `ingest` applies hard rules on top of the model (bulk mail and invitations are never tasks, a
@@ -162,8 +166,9 @@ it to your terminal app; the message names the Python binary involved.
 
 1. **Config.** Edit `~/.config/mailroom/config.json` (or start from
    [`examples/config.example.json`](examples/config.example.json)). Set at least `model`, `reader`
-   (your name and address – the model uses it to tell what is a task for you), `account_filter`
-   (part of an account name printed by `--list-folders`) and `output_dir`.
+   (your name and address – the model uses it to tell what is a task for you), `accounts_off`
+   (accounts printed by `--list-folders` that must not be read, e.g. a busy personal Gmail) and
+   `output_dir`.
 2. **Context.** Copy [`examples/context.example.md`](examples/context.example.md) to
    `~/.config/mailroom/context.md` and describe yourself: who you are, what is high priority, what
    is noise. It is appended to the prompt on every run. It changes sorting, it never hides mail;
@@ -193,8 +198,10 @@ All state is in `~/.config/mailroom/` (or `$XDG_CONFIG_HOME/mailroom`): `config.
 
 | Key | Default | Meaning |
 |---|---|---|
+| `source` | `apple_mail` | Where mail is read from (`mailroom/sources/`); Apple Mail is the only one so far. |
 | `mail_dir` | `~/Library/Mail` | Where Apple Mail keeps its data. |
-| `account_filter` | `""` | Part of an account name from `--list-folders`; empty = all accounts. |
+| `accounts_off` | `[]` | Accounts (names from `--list-folders`, any case) that are not read at all: none of their mail goes to the model, and their items are left out of Mail Actions and the menu bar. Also switched in Mailroom Status. An account added to Mail later is read until you switch it off. |
+| `account_filter` | `""` | Older, narrower switch: only accounts whose name contains this text are read; empty = all. The first switch in Mailroom Status turns it into `accounts_off` (once the agent has seen all accounts). Like `accounts_off`, it also limits whose replies count in a thread. |
 | `folders` | `inbox` | `inbox`, or `all` (everything except sent, trash, junk, drafts, archive). |
 | `ollama_url` | `http://localhost:11434` | Ollama endpoint. |
 | `model` | `gemma4` | Model name in Ollama; see [Recommended model](#recommended-model). |
@@ -237,7 +244,8 @@ All state is in `~/.config/mailroom/` (or `$XDG_CONFIG_HOME/mailroom`): `config.
 - **Mail People** – the people you write with, those with something open first; Enter shows
   everything with one person.
 - **Mailroom Status** – state of the agent, Ollama, the model and backups; start/stop Ollama, unload
-  the model, pause the agent, remove rules, open the config, context and log, write the weekly review.
+  the model, pause the agent, turn mail accounts on or off, remove rules, open the config, context and
+  log, write the weekly review.
 
 The same key does the same thing on every row:
 
@@ -284,6 +292,8 @@ python3 mailroom.py catchup 12           # summary of the item's thread, made by
 python3 mailroom.py rule mute 12         # mute the item's thread; rule fyi 12 / rule high 12 = its sender
 python3 mailroom.py rule remove 3        # delete rule 3; suggest decline KEY = stop offering a rule
 python3 mailroom.py review               # write the weekly review now
+python3 mailroom.py accounts             # mail accounts and whether they are read
+python3 mailroom.py account off Gmail    # stop reading an account (account on Gmail reads it again)
 python3 mailroom.py agent stop           # pause scheduling; agent start resumes it
 python3 mailroom.py ollama start         # also: stop, unload (free the model from memory)
 python3 mailroom.py restore              # restore the database from the newest backup (or: restore 2026-12-08)
@@ -362,7 +372,9 @@ GitHub issue):
 
 - **A proper mail connector** instead of reading Mail's files directly – IMAP, EWS, Microsoft Graph
   or JMAP, or a MailKit extension. The biggest one, also for security: it would remove the need for
-  Full Disk Access and the dependency on a private format.
+  Full Disk Access and the dependency on a private format. A connector is a module in
+  `mailroom/sources/` with the functions of `sources.MailSource`; `sources/apple_mail.py` is the
+  example.
 - **Any OpenAI-compatible local endpoint** (LM Studio, llama.cpp) besides Ollama.
 - **Translating code comments and CLI messages** to English.
 - **A UI besides Raycast.**

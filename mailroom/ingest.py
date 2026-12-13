@@ -122,13 +122,13 @@ class _Run:
         db.execute(f"UPDATE items SET run_id = ? WHERE message_id IN ({marks(ids)})", [self.run_id] + ids)
         db.executemany(
             "INSERT INTO messages (id, run_id, sent, conversation, received, sender, subject, link, "
-            "body, account, mailbox, address) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+            "body, account, mailbox, address, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
             "ON CONFLICT(id) DO UPDATE SET "
             "run_id = excluded.run_id, sender = excluded.sender, subject = excluded.subject, "
             "conversation = excluded.conversation, body = excluded.body, account = excluded.account, "
-            "mailbox = excluded.mailbox, address = excluded.address",
+            "mailbox = excluded.mailbox, address = excluded.address, source = excluded.source",
             [(m["id"], self.run_id, m["sent"], m["conversation"], m["received"].isoformat(), m["sender"],
-              m["subject"], m["link"], m["body"], m["account"], m["mailbox"], m.get("address"))
+              m["subject"], m["link"], m["body"], m["account"], m["mailbox"], m.get("address"), m.get("source"))
              for m in moved])
         db.execute("DELETE FROM runs WHERE id NOT IN (SELECT run_id FROM messages) "
                    "AND id NOT IN (SELECT run_id FROM items)")  # běhy, kterým nic nezbylo

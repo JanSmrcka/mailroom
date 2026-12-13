@@ -7,6 +7,7 @@ import json
 import re
 import sys
 import tempfile
+import types
 import unittest
 import zipfile
 from email.message import EmailMessage
@@ -15,7 +16,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from mailroom import config, llm, mailbox, meetings, notes, notifications, pipeline, rules, store  # noqa: E402
+from mailroom import config, llm, mailbox, meetings, notes, notifications, pipeline, rules, sources, store  # noqa: E402
 from mailroom.ingest import save_run  # noqa: E402
 
 NOW = dt.datetime(2026, 12, 8, 9, 0).astimezone()
@@ -121,6 +122,8 @@ class StoreCase(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         self.patch(config, "CONFIG_DIR", self.root)
+        # skutečnou schránku testy nečtou nikdy: co z mailbox nepodstrčí, spadne tady
+        self.patch(sources, "get", lambda cfg: self.fail("test reached the real mail source"))
         self.cfg = {**config.DEFAULT_CONFIG, "output_dir": str(self.root / "notes"), "model": "test",
                     "notify": "actions"}
         self.db = store.open_store()
@@ -159,16 +162,21 @@ class PipelineCase(StoreCase):
         super().setUp()
         self.inbox, self.tasks, self.asks, self.undownloaded = [], {}, {}, set()
         self.answered = True   # co model řekne na „odpověděl ten člověk na otázku?“
-        self.patch(mailbox, "fetch_messages", self._fetch)
-        self.patch(mailbox, "newest_rowid", lambda cfg: max((m["id"] for m in self.inbox), default=0))
-        self.patch(mailbox, "signature", lambda cfg: repr(sorted((m["id"], m["flagged"]) for m in self.inbox)))
         self.cfg.update(model_gap_minutes=0, digest_hour=None)
-        self.patch(mailbox, "oldest_indexed_after", lambda cfg, rowid, floor: min(
-            (m["received"] for m in self.inbox if m["id"] > rowid and m["received"] >= floor), default=None))
-        self.patch(mailbox, "flag_states", lambda cfg, ids: {m["id"]: m["flagged"] for m in self.inbox
-                                                             if m["id"] in ids})
-        self.patch(mailbox, "thread_messages", lambda cfg, conversation, limit: sorted(
-            (dict(m) for m in self.inbox if m["conversation"] == conversation), key=lambda m: m["received"]))
+        # smyšlená schránka jako zdroj pošty: běh jde celou cestou přes mailbox (i vypnuté účty)
+        self.source = types.SimpleNamespace(
+            NAME="test",
+            fetch_messages=self._fetch,
+            newest_rowid=lambda cfg: max((m["id"] for m in self.inbox), default=0),
+            signature=lambda cfg: repr(sorted((m["id"], m["flagged"]) for m in self.inbox)),
+            oldest_indexed_after=lambda cfg, rowid, floor: min(
+                (m["received"] for m in self.inbox if m["id"] > rowid and m["received"] >= floor), default=None),
+            flag_states=lambda cfg, ids: {m["id"]: m["flagged"] for m in self.inbox if m["id"] in ids},
+            thread_messages=lambda cfg, conversation, limit: sorted(
+                (dict(m) for m in self.inbox if m["conversation"] == conversation), key=lambda m: m["received"]),
+            accounts=lambda cfg: sorted({m["account"] for m in self.inbox}),
+            attachment_texts=lambda cfg, m, limit: [])
+        self.patch(sources, "get", lambda cfg: self.source)
         self.patch(meetings, "upcoming_meetings", lambda now, hours=24: [])
         self.patch(llm, "chat", self._chat)
 

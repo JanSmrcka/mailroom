@@ -1,0 +1,104 @@
+"""Zdroje pošty a vypínání účtů."""
+import contextlib
+import io
+import json
+import types
+
+from helpers import NOW, PipelineCase, StoreCase, action, mail
+from mailroom import cli, config, mailbox, sources, store, ui
+from mailroom.sources import account_on
+
+REAL_GET = sources.get   # StoreCase ho v testech nahrazuje
+
+
+class AccountSwitch(StoreCase):
+    def test_account_is_off_by_name_in_any_case_or_by_the_old_filter(self):
+        cfg = {"accounts_off": ["Gmail"], "account_filter": ""}
+        self.assertFalse(account_on(cfg, "gmail"))
+        self.assertTrue(account_on(cfg, "Work"))
+        self.assertFalse(account_on({"accounts_off": [], "account_filter": "work"}, "Home"))
+        self.assertTrue(account_on({"accounts_off": [], "account_filter": "work"}, "Work Exchange"))
+
+    def test_gate_drops_mail_of_a_switched_off_account_whatever_the_source_returns(self):
+        fake = types.SimpleNamespace(
+            fetch_messages=lambda cfg, since, sent=False, flagged=False, missing=None: [mail(1), mail(2, account="Gmail")],
+            thread_messages=lambda cfg, conversation, limit: [mail(1), mail(2, account="Gmail")])
+        self.patch(sources, "get", lambda cfg: fake)
+        cfg = {**self.cfg, "accounts_off": ["gmail"]}
+        self.assertEqual([m["id"] for m in mailbox.fetch_messages(cfg, NOW)], [1])
+        self.assertEqual([m["id"] for m in mailbox.thread_messages(cfg, 1, 100)], [1])
+
+    def test_unknown_source_is_a_clear_error(self):
+        with self.assertRaises(SystemExit):
+            REAL_GET({"source": "pop3"})
+        self.assertEqual(REAL_GET({}).NAME, "apple_mail")
+
+    def test_switching_off_hides_its_items_and_waits_and_writes_only_that_key(self):
+        config.config_file().write_text(json.dumps({"model": "mine", "reader": "Me"}))
+        self.save([mail(1), mail(2, conversation=2, account="Gmail", subject="Sale"),
+                   mail(3, conversation=3, sent=True, account="Gmail", subject="Question")],
+                  action_items=[action(1, "Deploy"), action(2, "Buy shoes")],
+                  waiting_for=[{"email": 3, "who": "Bob Brown", "what": "Confirm the date"}])
+        with self.db:
+            store.set_meta(self.db, "mail_state", "unchanged")
+            store.set_meta(self.db, "accounts", json.dumps(["Gmail", "Work", "Home"]))
+        self.patch(ui.services, "health", lambda cfg, db: {"problems": []})
+        before = ui.state(self.cfg)
+        self.assertEqual(sorted(a["text"] for a in before["actions"]), ["Buy shoes", "Deploy"])
+        self.assertEqual(len(before["waiting"]), 1)
+
+        self.assertEqual(ui.set_account(self.cfg, "Gmail", False), {"name": "Gmail", "on": False})
+        cfg = config.load_config()
+        self.assertEqual((cfg["accounts_off"], cfg["model"], cfg["reader"]), (["Gmail"], "mine", "Me"))
+        self.assertEqual(config.config_file().stat().st_mode & 0o777, 0o600)
+        self.assertIsNone(store.get_meta(self.db, "mail_state"))   # agent se podívá znovu
+        after = ui.state({**self.cfg, "accounts_off": cfg["accounts_off"]})
+        self.assertEqual([a["text"] for a in after["actions"]], ["Deploy"])
+        self.assertEqual(after["waiting"], [])
+        self.assertEqual(after["accounts"], [{"name": "Gmail", "on": False}, {"name": "Home", "on": True},
+                                             {"name": "Work", "on": True}])
+
+        ui.set_account(self.cfg, "gmail", True)   # zapnout jde i jinou velikostí písmen
+        self.assertEqual(config.load_config()["accounts_off"], [])
+
+    def test_turning_on_an_account_the_old_filter_kept_out_moves_the_filter_into_the_list(self):
+        config.config_file().write_text(json.dumps({"account_filter": "eli"}))
+        with self.db:
+            store.set_meta(self.db, "accounts", json.dumps(["ELI", "Gmail", "Personal"]))
+        self.assertEqual([a["on"] for a in ui.accounts(config.load_config(), {"ELI", "Gmail", "Personal"})],
+                         [True, False, False])
+        ui.set_account(config.load_config(), "Personal", True)
+        cfg = config.load_config()
+        self.assertEqual((cfg["account_filter"], cfg["accounts_off"]), ("", ["Gmail"]))
+        self.assertEqual([a["on"] for a in ui.accounts(cfg, {"ELI", "Gmail", "Personal"})], [True, False, True])
+
+    def test_filter_is_not_converted_before_the_other_accounts_are_known(self):
+        config.config_file().write_text(json.dumps({"account_filter": "eli"}))
+        self.save([mail(1, account="ELI")])
+        with self.assertRaises(SystemExit):
+            ui.set_account(config.load_config(), "ELI", False)   # jinak by se zapnul Gmail, o kterém UI neví
+        self.assertEqual(config.load_config()["account_filter"], "eli")
+
+    def test_cli_takes_only_a_sane_account_name(self):
+        for rest in (["off"], ["maybe", "Gmail"], ["off", ""], ["off", "Gmail\nWork"], ["off", " Gmail"]):
+            with self.assertRaises(SystemExit, msg=rest):
+                cli._command(self.cfg, "account", rest)
+
+
+class AccountsSeenByTheAgent(PipelineCase):
+    def test_run_remembers_account_names_for_the_ui(self):
+        self.inbox = [mail(1), mail(2, conversation=2, account="Gmail")]
+        self.run_at()
+        self.assertEqual(json.loads(store.get_meta(self.db, "accounts")), ["Gmail", "Work"])
+
+    def test_switched_off_account_never_reaches_the_model(self):
+        self.cfg["accounts_off"] = ["Gmail"]
+        self.inbox = [mail(1, subject="Deploy"), mail(2, conversation=2, account="Gmail", subject="Secret sale")]
+        self.run_at()
+        self.assertTrue(self.prompts)
+        self.assertFalse(any("Secret sale" in user for _, user in self.prompts))
+
+
+if __name__ == "__main__":
+    import unittest
+    unittest.main()

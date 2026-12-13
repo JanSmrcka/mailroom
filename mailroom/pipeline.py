@@ -10,10 +10,8 @@ from __future__ import annotations
 import datetime as dt
 import json
 import sqlite3
-from pathlib import Path
 
 from . import jobs, llm, mailbox, meetings, notes, notifications, prompts, review, rules, store, tracking, waiting
-from .emlx import attachment_texts
 from .ingest import save_run
 from .intake import Intake, collect
 from .summarize import summarize
@@ -32,6 +30,8 @@ def run(cfg: dict, hours: float | None, dry_run: bool) -> None:
         now = dt.datetime.now().astimezone()
         if not dry_run and not hours:
             jobs.process_jobs(db, cfg)  # co si objednalo UI, vyřídit hned
+            if not store.get_meta(db, "accounts"):
+                remember_accounts(db, cfg)  # i bez nové pošty: UI je potřebuje k přepínači
             if store.get_meta(db, "mail_state") == mailbox.signature(cfg):
                 return tick(db, cfg, now)
         _run(db, cfg, now, hours, dry_run)
@@ -80,6 +80,8 @@ def settle(db: sqlite3.Connection, **meta) -> None:
 
 def _run(db: sqlite3.Connection, cfg: dict, now: dt.datetime, hours: float | None, dry_run: bool) -> None:
     mail = collect(db, cfg, now, hours, readonly=dry_run)
+    if not dry_run:
+        remember_accounts(db, cfg)
     print(f"{now:%Y-%m-%d %H:%M} · od {mail.since:%d.%m. %H:%M}: {len(mail.messages)} nových zpráv"
           + (f", {len(mail.sent)} odeslaných jako kontext" if mail.sent else "")
           + (f", {len(mail.flag_new)} s vlaječkou" if mail.flag_new else ""))
@@ -143,7 +145,7 @@ def annotate(db: sqlite3.Connection, cfg: dict, batch: list[dict]) -> None:
     if cfg["attachment_chars"]:
         for m in batch:
             if m["attachments"] and not m["sent"]:
-                m["attachment_texts"] = attachment_texts(Path(m["_path"]), cfg["attachment_chars"])
+                m["attachment_texts"] = mailbox.attachment_texts(cfg, m, cfg["attachment_chars"])
                 m["suspect"] = m["suspect"] or any(poses_as_instructions(f"{name}\n{text}")
                                                    for name, text in m["attachment_texts"])
     # štítky vláken pro model; u první zprávy vlákna i jeho dosavadní stav a úkoly, které už z něj jsou
@@ -212,6 +214,16 @@ def remember(db: sqlite3.Connection, cfg: dict, mail: Intake, now: dt.datetime, 
         db.executemany("INSERT OR REPLACE INTO seen (id, link, sent) VALUES (?, ?, ?)",
                        [(m["id"], m["link"], int(m["sent"])) for m in done if m["id"] not in waiting])
         _mark_for_export(db, days)
+
+
+def remember_accounts(db: sqlite3.Connection, cfg: dict) -> None:
+    """Zapamatuje si názvy účtů ve schránce: UI je ukáže k vypnutí, i když samo poštu číst nesmí."""
+    try:
+        names = mailbox.accounts(cfg)
+    except (SystemExit, sqlite3.Error):
+        return
+    with db:
+        store.set_meta(db, "accounts", json.dumps(names, ensure_ascii=False))
 
 
 def _mark_for_export(db: sqlite3.Connection, days: set[str]) -> None:

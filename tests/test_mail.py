@@ -12,6 +12,7 @@ from unittest import mock
 
 from helpers import ICS, office, pdf, write_emlx
 from mailroom import config, emlx, mailbox
+from mailroom.sources import apple_mail
 
 
 class Parsing(unittest.TestCase):
@@ -55,12 +56,12 @@ class Parsing(unittest.TestCase):
         self.assertEqual(self.body(both), "Real text")
 
     def test_mailbox_urls_and_folder_kinds(self):
-        self.assertEqual(mailbox.split_mailbox_url("imap://UUID/%5BGmail%5D/Kos%CC%8C"), ("UUID", "[Gmail]/Koš"))
-        self.assertEqual(mailbox.folder_kind("INBOX"), "inbox")
-        self.assertEqual(mailbox.folder_kind("[Gmail]/Odeslaná pošta"), "skip")
-        self.assertEqual(mailbox.folder_kind("Projects/Alpha"), "other")
-        self.assertTrue(mailbox.wanted(["[Gmail]/Všechny zprávy", "INBOX"], {"folders": "inbox"}))
-        self.assertFalse(mailbox.wanted(["[Gmail]/Všechny zprávy", "[Gmail]/Koš"], {"folders": "all"}))
+        self.assertEqual(apple_mail.split_mailbox_url("imap://UUID/%5BGmail%5D/Kos%CC%8C"), ("UUID", "[Gmail]/Koš"))
+        self.assertEqual(apple_mail.folder_kind("INBOX"), "inbox")
+        self.assertEqual(apple_mail.folder_kind("[Gmail]/Odeslaná pošta"), "skip")
+        self.assertEqual(apple_mail.folder_kind("Projects/Alpha"), "other")
+        self.assertTrue(apple_mail.wanted(["[Gmail]/Všechny zprávy", "INBOX"], {"folders": "inbox"}))
+        self.assertFalse(apple_mail.wanted(["[Gmail]/Všechny zprávy", "[Gmail]/Koš"], {"folders": "all"}))
 
     def test_invitation_times(self):
         self.assertEqual(emlx.parse_ics(ICS), {"method": "REQUEST", "start": "2026-12-10 09:30", "attendees": 2,
@@ -94,7 +95,7 @@ class Hostile(unittest.TestCase):
                      "Content-Disposition: attachment; filename*=utf\x00-8''a.txt",
                      "Content-Type: multipart/mixed"):
             msg = self.parse(f"{line}\nSubject: Hi\n\nBody text")
-            content = mailbox._content(msg, Path("/nonexistent.emlx"), config.DEFAULT_CONFIG, False)
+            content = apple_mail._content(msg, Path("/nonexistent.emlx"), config.DEFAULT_CONFIG, False)
             self.assertEqual(content["subject"], "Hi", line)
             self.assertNotIn("\n", content["from"], line)
 
@@ -138,7 +139,7 @@ class Index(unittest.TestCase):
         index.commit()
         index.close()
         for name, value in (("mail_version_dir", lambda cfg: root), ("account_names", lambda: {"ACC": "Work", "OTHER": "Home"})):
-            patcher = mock.patch.object(mailbox, name, value)
+            patcher = mock.patch.object(apple_mail, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
         self.cfg = {**config.DEFAULT_CONFIG, "account_filter": "work"}
@@ -151,6 +152,23 @@ class Index(unittest.TestCase):
         self.assertEqual(oldest(self.cfg, 9, self.when(0)), self.when(800))      # odeslaná; koš a cizí účet ne
         self.assertEqual(oldest(self.cfg, 9, self.when(900)), self.when(1000))
         self.assertIsNone(oldest(self.cfg, 13, self.when(0)))                    # dál už jen cizí účet a smazaná
+
+    def test_accounts_are_listed_and_a_switched_off_one_is_not_read(self):
+        self.assertEqual(mailbox.accounts(self.cfg), ["Home", "Work"])
+        cfg = {**self.cfg, "account_filter": "", "accounts_off": ["work"]}
+        self.assertEqual(mailbox.oldest_indexed_after(cfg, 9, self.when(0)), self.when(300))   # jen Home
+        self.assertIsNone(mailbox.oldest_indexed_after({**cfg, "accounts_off": ["Work", "HOME"]}, 9, self.when(0)))
+
+    def test_account_without_a_known_name_is_not_read_when_any_account_is_off(self):
+        self.patch_names({"ACC": "Work"})             # OTHER nejde pojmenovat
+        cfg = {**self.cfg, "account_filter": ""}
+        self.assertEqual(mailbox.oldest_indexed_after(cfg, 13, self.when(0)), self.when(300))
+        self.assertIsNone(mailbox.oldest_indexed_after({**cfg, "accounts_off": ["Gmail"]}, 13, self.when(0)))
+
+    def patch_names(self, names):
+        patcher = mock.patch.object(apple_mail, "account_names", lambda: names)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def test_flag_state_is_reported_only_for_the_very_same_message(self):
         self.assertEqual(mailbox.flag_states(self.cfg, [10, 11, 15, 99]), {10: True, 11: False})

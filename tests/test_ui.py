@@ -22,7 +22,7 @@ class State(StoreCase):
         self.assertEqual((state["actions"][0]["address"], state["actions"][0]["thread"]), ("alice@x", "Deploy"))
         self.assertEqual([(i["text"], i["due"]) for i in state["invites"]], [("Planning", "2026-12-10 09:30")])
         self.assertEqual([(r["kind"], r["effect"], r["label"]) for r in state["rules"]], [("thread", "fyi", "Deploy")])
-        self.assertEqual(sorted(state), ["actions", "done", "health", "important", "invites", "meetings", "note",
+        self.assertEqual(sorted(state), ["accounts", "actions", "done", "health", "important", "invites", "meetings", "note",
                                          "promises", "quality", "recent", "rules", "snoozed", "suggestions", "upcoming", "waiting"])
 
     def test_clicks_are_feedback_on_how_the_model_sorted(self):

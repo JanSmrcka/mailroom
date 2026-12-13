@@ -19,7 +19,11 @@ CONFIG_DIR = _config_home() / "mailroom"
 ENTRY_POINT = Path(__file__).resolve().parent.parent / "mailroom.py"
 
 DEFAULT_CONFIG = {
+    # Odkud se pošta čte (viz mailroom/sources); zatím jen "apple_mail"
+    "source": "apple_mail",
     "mail_dir": "~/Library/Mail",
+    # Účty, které se nečtou vůbec (názvy z --list-folders); přepíná se i v Raycastu (Status)
+    "accounts_off": [],
     # Část názvu účtu (viz --list-folders); "" = všechny účty
     "account_filter": "",
     # "inbox" = jen doručená pošta, "all" = vše kromě odeslaných/koše/spamu/konceptů
@@ -80,7 +84,7 @@ DEFAULT_CONFIG = {
 NUMBERS = ("num_ctx", "max_body_chars", "waiting_days", "attachment_chars", "invite_max_attendees",
            "lookback_hours", "model_gap_minutes", "stale_days")
 OPTIONAL_NUMBERS = ("body_retention_days", "backup_keep", "digest_hour", "meeting_prep_minutes")  # null = vypnuto
-LISTS = ("bulk_recipients", "ignore")
+LISTS = ("bulk_recipients", "ignore", "accounts_off")
 
 
 def private_dir(path: Path) -> None:
@@ -160,6 +164,8 @@ def load_config() -> dict:
                                    and within(review.get("hour"), 0, 23)):
         raise SystemExit(f"Konfigurace {path}: „review“ je null nebo {{\"weekday\": 5, \"hour\": 14}} "
                          "(den 1–7, hodina 0–23).")
+    if not isinstance(cfg["source"], str):
+        raise SystemExit(f"Konfigurace {path}: „source“ musí být text (\"apple_mail\").")
     if not (isinstance(cfg["ollama_url"], str) and cfg["ollama_url"].startswith(("http://", "https://"))):
         raise SystemExit(f"Konfigurace {path}: „ollama_url“ musí začínat http:// nebo https://.")
     plan = cfg["schedule"]
@@ -171,3 +177,40 @@ def load_config() -> dict:
         raise SystemExit(f"Konfigurace {path}: „schedule“ je {{\"every_minutes\": 1}} nebo "
                          "{\"hour\": 7, \"minute\": 30, \"weekdays\": [1, 2, 3, 4, 5]}.")
     return cfg
+
+
+def set_account(name: str, on: bool, known=()) -> list[str]:
+    """Zapne nebo vypne čtení účtu: upraví „accounts_off“ v config.json a nic jiného v něm.
+    Starší „account_filter“ se přitom převede na seznam vypnutých účtů (z `known`, názvů, které
+    jsou známé) a vyprázdní – jinak by účet, který filtr nepouští, nešlo zapnout. Vrací nový
+    seznam vypnutých účtů."""
+    from .sources import account_on
+    cfg = load_config()  # ověří, že je soubor v pořádku, a založí ho, když chybí
+    path = config_file()
+    data = json.loads(path.read_text(encoding="utf-8"))
+    off = list(cfg["accounts_off"])
+    if cfg["account_filter"]:
+        if not any(not account_on(cfg, n) for n in known):
+            # bez seznamu účtů by převod filtru zapnul všechno, co filtr dosud nepouštěl
+            raise SystemExit("Účty, které „account_filter“ nepouští, ještě nejsou známé. Počkejte na "
+                             "další kontrolu pošty, nebo upravte config.json ručně.")
+        for n in known:
+            if not account_on(cfg, n) and n.casefold() not in {a.casefold() for a in off}:
+                off.append(n)
+        data["account_filter"] = ""
+    off = [a for a in off if a.casefold() != name.casefold()]
+    if not on:
+        off.append(name)
+    data["accounts_off"] = off
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+    return off

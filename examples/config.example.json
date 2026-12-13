@@ -1,5 +1,6 @@
 {
   "mail_dir": "~/Library/Mail",
+  "accounts_off": [],
   "account_filter": "",
   "folders": "inbox",
   "ollama_url": "http://localhost:11434",

@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS messages (
     sent INTEGER NOT NULL, conversation INTEGER, received TEXT NOT NULL,
     sender TEXT, subject TEXT, link TEXT,
     body TEXT, account TEXT, mailbox TEXT,      -- pro koncept odpovědi (bez přístupu k Mailu)
+    source TEXT,                                -- odkud zpráva je (sources: apple_mail …)
     address TEXT);                              -- adresa odesílatele (pravidla, schůzky)
 CREATE TABLE IF NOT EXISTS threads (            -- průběžný stav konverzace + shrnutí na vyžádání
     conversation INTEGER PRIMARY KEY, title TEXT, state TEXT, updated_at TEXT, brief TEXT, brief_at TEXT);
@@ -97,7 +98,8 @@ ADDED_COLUMNS = (("items", "priority"), ("items", "closed_by"), ("items", "origi
                  ("messages", "address"), ("threads", "brief"), ("threads", "brief_at"),
                  ("waiting", "person_id"), ("seen", "link"), ("seen", "sent"), ("items", "asked_at"), ("items", "created_at"),
                  ("waiting", "replied_at"), ("waiting", "judged_at"), ("waiting", "nudged_at"),
-                 ("items", "kept_at"), ("items", "undo"), ("items", "uid"), ("items", "quote"))
+                 ("items", "kept_at"), ("items", "undo"), ("items", "uid"), ("items", "quote"),
+                 ("messages", "source"))
 COLUMN_TYPES = {"person_id": "INTEGER REFERENCES people(id)", "sent": "INTEGER"}  # ostatní jsou TEXT
 
 # podoba uložených shrnutí vláken; změna čísla je při otevření databáze zahodí

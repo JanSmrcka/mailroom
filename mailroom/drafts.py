@@ -9,6 +9,7 @@ import datetime as dt
 import re
 
 from . import llm, prompts
+from .sources import account_on
 from .store import opened
 from .text import poses_as_instructions, quoted, shorten
 
@@ -27,10 +28,11 @@ def draft_reply(cfg: dict, item_id: int) -> dict:
             "LEFT JOIN threads t ON t.conversation = m.conversation WHERE i.id = ?", (item_id,)).fetchone()
         if not row or not row["body"]:
             raise SystemExit("K položce už není uložený text e-mailu (starší než body_retention_days).")
-        earlier = db.execute(
-            "SELECT sent, sender, received, body FROM messages WHERE conversation = ? AND id != ? AND received < ? "
-            "AND body IS NOT NULL ORDER BY received DESC LIMIT ?",
-            (row["conversation"], row["id"], row["received"], EARLIER)).fetchall()
+        earlier = [m for m in db.execute(
+            "SELECT sent, sender, received, body, account FROM messages WHERE conversation = ? AND id != ? "
+            "AND received < ? AND body IS NOT NULL ORDER BY received DESC LIMIT ?",
+            (row["conversation"], row["id"], row["received"], EARLIER * 10))
+            if account_on(cfg, m["account"] or "")][:EARLIER]  # vypnutý účet modelu nic nedá
     me = prompts.reader_name(cfg) or "the reader"
     history = "".join(
         f"\n{me + ' (the reader)' if m['sent'] else m['sender']} · {m['received'][:16].replace('T', ' ')}\n"

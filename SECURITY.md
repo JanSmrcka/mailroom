@@ -34,6 +34,15 @@ running under your macOS account is **not** something Mailroom defends against.
 
 - Mail's index, the Accounts database and the Calendar database are opened read-only. Nothing is
   written into `~/Library/Mail`.
+- An account in `accounts_off` is not read: its message files are not opened and none of its mail
+  goes to the model, also not as thread context for a reply check or a thread summary. What was
+  stored before it was switched off stays in the database and is not deleted: its items are left
+  out of Mail Actions and the menu bar, but older notes, the weekly review, notifications and the
+  people view can still show them, and a draft asked for by item ID on the command line still uses
+  the stored text (earlier messages of other off accounts are left out of it). An account whose
+  name cannot be read is not read at all while any account is off. An account added to Mail later
+  is read until you switch it off. When an account is switched on again, its mail of the last
+  `lookback_hours` is sorted as new.
 - The engine never sends mail. A draft is pasted into a reply window that you send yourself.
 
 **Rendering**

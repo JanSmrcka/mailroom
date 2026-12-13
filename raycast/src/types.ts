@@ -116,7 +116,11 @@ export type State = {
   done: Item[];
   rules: Rule[];
   quality: Quality;
+  /** Mail accounts; `on` = read. Items of an account that is off are left out of everything above. */
+  accounts?: Account[];
 };
+
+export type Account = { name: string; on: boolean };
 
 export type Person = { id: number; name: string | null; address: string };
 

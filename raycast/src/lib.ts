@@ -123,6 +123,11 @@ export async function control(target: "agent" | "ollama", action: "start" | "sto
   await engine(target, action);
 }
 
+/** Turns reading of a mail account on or off; an account that is off is not read and nothing of it goes to the model. */
+export async function setAccount(name: string, on: boolean): Promise<void> {
+  await engine("account", on ? "on" : "off", name);
+}
+
 /** mute = this item's thread goes to FYI; fyi / high = its sender is always FYI / always important. */
 export async function addRule(name: "mute" | "fyi" | "high", itemId: number): Promise<void> {
   await engine("rule", name, String(itemId));
