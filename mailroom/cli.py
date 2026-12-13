@@ -189,7 +189,7 @@ def _command(cfg: dict, command: str, rest: list[str]):
             return feedback.decline(db, rest[1])
     if command == "review":
         with store.opened() as db:
-            return print(f"Hotovo: {review.write(db, cfg, dt.datetime.now().astimezone())}")
+            return print(f"Hotovo: {review.write(store.Scope(db, cfg), dt.datetime.now().astimezone())}")
     if command == "person":
         if not rest or not re.fullmatch(r"\d+|[^\s@-][^\s@]*@[^\s@]+", rest[0]):
             raise SystemExit("person vyžaduje ID nebo adresu")

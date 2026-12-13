@@ -12,7 +12,7 @@ import datetime as dt
 import json
 import sqlite3
 
-from .store import SHOWN, get_meta, set_meta
+from .store import SHOWN, Scope, get_meta, set_meta
 from .text import thread_title
 
 SUGGEST_AFTER = 3   # after how many „not a task“ from one sender to suggest a rule
@@ -62,18 +62,18 @@ def cases(db: sqlite3.Connection) -> list[dict]:
     return [dict(r) for r in db.execute("SELECT * FROM feedback ORDER BY at")]
 
 
-def suggestions(db: sqlite3.Connection, now: dt.datetime, off: str = "[]") -> list[dict]:
+def suggestions(scope: Scope, now: dt.datetime) -> list[dict]:
     """Rules that suggest themselves: a sender whose „tasks“ you repeatedly dismissed and never
     accepted → „always FYI“; a thread where it happened at least twice → mute. `item` is the item
     the rule is created from (rule fyi|mute ITEM). Suggestions you declined are not offered again."""
-    since = (now - dt.timedelta(days=SUGGEST_DAYS)).isoformat()
+    db, since = scope.db, (now - dt.timedelta(days=SUGGEST_DAYS)).isoformat()
     declined = set(json.loads(get_meta(db, "declined_suggestions") or "[]"))
     ruled = {(r["kind"], r["key"]) for r in db.execute("SELECT kind, key FROM rules")}
     wrong = db.execute(
         "SELECT m.address, m.sender, m.conversation, m.subject, f.item_id FROM feedback f "
         "JOIN items i ON i.id = f.item_id JOIN messages m ON m.id = i.message_id "
-        f"WHERE f.said = 'action' AND f.expect = 'other' AND f.at >= ? AND m.sent = 0 AND {SHOWN} ORDER BY f.at",
-        (since, off)).fetchall()
+        f"WHERE f.said = 'action' AND f.expect = 'other' AND f.at >= :since AND m.sent = 0 AND {SHOWN} "
+        "ORDER BY f.at", scope.params(since=since)).fetchall()
     accepted = db.execute(
         "SELECT m.address, m.conversation FROM feedback f JOIN items i ON i.id = f.item_id "
         "JOIN messages m ON m.id = i.message_id WHERE f.expect = 'action' AND f.at >= ?", (since,)).fetchall()

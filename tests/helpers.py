@@ -146,6 +146,10 @@ class StoreCase(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
+    def scope(self, cfg=None) -> store.Scope:
+        """The test database seen with `cfg` (default: self.cfg) – what the views and upkeep take."""
+        return store.Scope(self.db, cfg or self.cfg)
+
     def save(self, batch, now=NOW, **lists):
         """Saves a run with the given model answer and regenerates notes; returns IDs of new items."""
         rules.apply_rules(self.db, batch)

@@ -16,7 +16,7 @@ import re
 import sqlite3
 
 from . import mailbox
-from .store import RUN_DAY, SHOWN, close_item, get_meta, hidden_accounts, set_meta
+from .store import RUN_DAY, SHOWN, Scope, close_item, get_meta, set_meta
 from .text import fold, has_passed, thread_title
 
 # subject of a reply to an invitation, as Mail/Outlook sends it
@@ -207,15 +207,15 @@ def cancel_invites(db: sqlite3.Connection, m: dict, now: dt.datetime) -> set[str
 
 # ---- stale tasks --------------------------------------------------------------
 
-def stale_tasks(db: sqlite3.Connection, cfg: dict, now: dt.datetime) -> list[sqlite3.Row]:
+def stale_tasks(scope: Scope, now: dt.datetime) -> list[sqlite3.Row]:
     """Open tasks nothing happened to for `stale_days` and nobody has asked about yet.
     Marks them as asked and returns them. ("Still open" on a task refreshes its last-change date.)"""
-    limit = (now - dt.timedelta(days=cfg["stale_days"])).isoformat()
+    db, limit = scope.db, (now - dt.timedelta(days=scope.cfg["stale_days"])).isoformat()
     rows = db.execute(
         "SELECT i.id, i.text, m.sender FROM items i JOIN runs r ON r.id = i.run_id "
         "LEFT JOIN messages m ON m.id = i.message_id WHERE i.kind = 'action' AND i.status = 'open' "
-        f"AND i.snoozed_until IS NULL AND {TOUCHED} <= ? AND (i.asked_at IS NULL OR i.asked_at < {TOUCHED}) "
-        f"AND {SHOWN}", (limit, hidden_accounts(db, cfg))).fetchall()
+        f"AND i.snoozed_until IS NULL AND {TOUCHED} <= :limit AND (i.asked_at IS NULL OR i.asked_at < {TOUCHED}) "
+        f"AND {SHOWN}", scope.params(limit=limit)).fetchall()
     with db:
         for r in rows:
             db.execute("UPDATE items SET asked_at = ? WHERE id = ?", (now.isoformat(), r["id"]))

@@ -96,7 +96,7 @@ class AccountSwitch(StoreCase):
         with self.db:
             self.db.execute("INSERT INTO threads (conversation, state) VALUES (1, 'Gmail secret state')")
         batch = [mail(3, account="Work", minutes=10)]
-        pipeline.annotate(self.db, cfg, batch)
+        pipeline.annotate(self.scope(cfg), batch)
         self.assertEqual((batch[0]["tstate"], batch[0]["topen"]), (None, None))
         drafts.draft_reply(cfg, self.items("id", "text = 'Deploy'")[0][0])
         user = self.prompts[-1][1]
@@ -119,15 +119,15 @@ class AccountSwitch(StoreCase):
         everything = lambda: " ".join(map(str, seen + self.notified))
 
         pipeline.wake(self.db, cfg, NOW)   # woken, but not announced
-        seen.append([r["text"] for r in tracking.stale_tasks(self.db, cfg, NOW)])
-        seen.append([r["question"] for r in waiting.nudge(self.db, cfg, NOW, 10)])
-        notifications.digest(self.db, cfg, NOW)
-        seen.append(review.write(self.db, cfg, NOW).read_text())
+        seen.append([r["text"] for r in tracking.stale_tasks(self.scope(cfg), NOW)])
+        seen.append([r["question"] for r in waiting.nudge(self.scope(cfg), NOW, 10)])
+        notifications.digest(self.scope(cfg), NOW)
+        seen.append(review.write(self.scope(cfg), NOW).read_text())
         seen.append(directory.people(cfg))
         bob = directory.person(cfg, "bob@x", NOW)
         seen.append(bob)
         bob_attends = [{"name": "Bob", "email": "bob@x"}]
-        seen.append(meetings.related_items(self.db, bob_attends, store.hidden_accounts(self.db, cfg)))
+        seen.append(meetings.related_items(self.scope(cfg), bob_attends))
         self.assertIn("Deploy", everything())
         for secret in ("Buy shoes", "Shoe size", "Shoes"):
             self.assertNotIn(secret, everything(), secret)
@@ -135,7 +135,7 @@ class AccountSwitch(StoreCase):
         self.assertEqual([p["waiting"] for p in directory.people(cfg) if p["address"] == "bob@x"], [0])
         # control: with the account on, the same views do show it
         self.assertIn("Buy shoes", str(directory.person(self.cfg, "bob@x", NOW)["actions"]))
-        self.assertIn("Shoe size", review.write(self.db, self.cfg, NOW).read_text())
+        self.assertIn("Shoe size", review.write(self.scope(), NOW).read_text())
 
     def test_no_rule_suggestion_from_an_account_that_is_off(self):
         now = dt.datetime.now().astimezone()
@@ -143,9 +143,9 @@ class AccountSwitch(StoreCase):
                   action_items=[action(n, f"Sale {n}") for n in (1, 2, 3)])
         for item in (1, 2, 3):
             ui.set_status(self.cfg, item, "dismissed")
-        self.assertEqual([f["label"] for f in feedback.suggestions(self.db, now)], ["Shop"])
+        self.assertEqual([f["label"] for f in feedback.suggestions(self.scope(), now)], ["Shop"])
         cfg = {**self.cfg, "accounts_off": ["Gmail"]}
-        self.assertEqual(feedback.suggestions(self.db, now, store.hidden_accounts(self.db, cfg)), [])
+        self.assertEqual(feedback.suggestions(self.scope(cfg), now), [])
 
     def test_cli_takes_only_a_sane_account_name(self):
         for rest in (["off"], ["maybe", "Gmail"], ["off", ""], ["off", "Gmail\nWork"], ["off", " Gmail"]):

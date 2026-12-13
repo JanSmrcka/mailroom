@@ -11,7 +11,7 @@ from urllib.parse import quote
 
 from . import notifications
 from .people import my_addresses, same_person
-from .store import SHOWN, get_meta, hidden_accounts, marks, set_meta
+from .store import SHOWN, Scope, get_meta, marks, set_meta
 
 CALENDAR_DB = Path.home() / "Library" / "Group Containers" / "group.com.apple.calendar" / "Calendar.sqlitedb"
 APPLE_EPOCH = 978307200  # the calendar counts seconds since 2001-01-01
@@ -95,9 +95,10 @@ def _attendees(con: sqlite3.Connection, event_id: int) -> list[dict]:
     return list(people.values())
 
 
-def related_items(db: sqlite3.Connection, attendees: list[dict], off: str = "[]") -> dict[str, list[int]]:
+def related_items(scope: Scope, attendees: list[dict]) -> dict[str, list[int]]:
     """Open tasks from attendees' messages and waits for their reply. An attendee is matched
     by address, else by full name; the reader is not counted among attendees."""
+    db = scope.db
     mine = my_addresses(db)
     others = [p for p in attendees if p["email"] not in mine]
 
@@ -109,21 +110,21 @@ def related_items(db: sqlite3.Connection, attendees: list[dict], off: str = "[]"
         "actions": [r["id"] for r in db.execute(
             "SELECT i.id, m.sender, m.address FROM items i JOIN messages m ON m.id = i.message_id "
             f"WHERE i.kind = 'action' AND i.status = 'open' AND i.snoozed_until IS NULL AND m.sent = 0 AND {SHOWN}",
-            (off,))
+            scope.params())
             if is_attendee(r["sender"] or "", r["address"] or "")],
         "waiting": [r["id"] for r in db.execute(
             "SELECT w.id, w.recipient, p.address FROM waiting w LEFT JOIN people p ON p.id = w.person_id "
-            f"LEFT JOIN messages m ON m.id = w.message_id WHERE w.status = 'open' AND {SHOWN}", (off,))
+            f"LEFT JOIN messages m ON m.id = w.message_id WHERE w.status = 'open' AND {SHOWN}", scope.params())
             if is_attendee(r["recipient"], r["address"] or "")],
     }
 
 
-def prep_meetings(db: sqlite3.Connection, cfg: dict, now: dt.datetime, meetings: list[dict] | None,
-                  remember: bool = True) -> None:
+def prep_meetings(scope: Scope, now: dt.datetime, meetings: list[dict] | None, remember: bool = True) -> None:
     """Stores upcoming meetings for the UI and shortly before a meeting notifies what is pending with
     attendees. Notifies once; while there is nothing to say, retries each run until the meeting starts."""
     if meetings is None:
         return  # calendar can't be read: leave what we know from before
+    db, cfg = scope.db, scope.cfg
     if remember:  # meetings from current() are stored already
         _remember(db, meetings)
     minutes = cfg.get("meeting_prep_minutes")
@@ -133,7 +134,7 @@ def prep_meetings(db: sqlite3.Connection, cfg: dict, now: dt.datetime, meetings:
             continue
         if db.execute("SELECT notified FROM meetings WHERE key = ?", (m["key"],)).fetchone()[0]:
             continue
-        related = related_items(db, m["attendees"], hidden_accounts(db, cfg))
+        related = related_items(scope, m["attendees"])
         if not (related["actions"] or related["waiting"]):
             continue
         notifications.notify(cfg, f"In {round(left)} min · {m['title']}", " · ".join(filter(None, [
@@ -156,12 +157,12 @@ def _remember(db: sqlite3.Connection, meetings: list[dict]) -> None:
                        (m["key"], m["title"], m["start"].isoformat(), json.dumps(m["attendees"], ensure_ascii=False)))
 
 
-def stored(db: sqlite3.Connection, now: dt.datetime, off: str = "[]") -> list[dict]:
+def stored(scope: Scope, now: dt.datetime) -> list[dict]:
     """Stored meetings from now on, with what is pending with attendees (for the UI)."""
     out = []
-    for m in db.execute("SELECT * FROM meetings WHERE start > ? ORDER BY start", (now.isoformat(),)):
+    for m in scope.db.execute("SELECT * FROM meetings WHERE start > ? ORDER BY start", (now.isoformat(),)):
         attendees = json.loads(m["attendees"])
         out.append({"key": m["key"], "title": m["title"], "start": m["start"],
                     "attendees": [p["name"] or p["email"] for p in attendees],
-                    **related_items(db, attendees, off)})
+                    **related_items(scope, attendees)})
     return out

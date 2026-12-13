@@ -47,7 +47,7 @@ def tick(db: sqlite3.Connection, cfg: dict, now: dt.datetime) -> None:
     try:
         export_pending(db, cfg)
     finally:  # an unavailable vault must not stop meeting alerts or the backup
-        upkeep(db, cfg, now)
+        upkeep(store.Scope(db, cfg), now)
     settle(db)
 
 
@@ -58,19 +58,20 @@ def wake(db: sqlite3.Connection, cfg: dict, now: dt.datetime) -> set[str]:
     return {r["day"] for r in woken}
 
 
-def upkeep(db: sqlite3.Connection, cfg: dict, now: dt.datetime) -> None:
+def upkeep(scope: store.Scope, now: dt.datetime) -> None:
     """What happens after every regular run: notifications (meeting, long wait, stale tasks), morning
-    digest, weekly review, cleanup and backup."""
-    meetings.prep_meetings(db, cfg, now, meetings.current(db, now, MEETING_HOURS), remember=False)
-    notifications.notify_waiting(cfg, waiting.nudge(db, cfg, now, notifications.MAX_PER_RUN), now)
-    notifications.notify_stale(cfg, tracking.stale_tasks(db, cfg, now))
-    notifications.digest(db, cfg, now)
+    digest, weekly review, cleanup and backup. `scope` looks up the accounts that are off once for all."""
+    db, cfg = scope.db, scope.cfg
+    meetings.prep_meetings(scope, now, meetings.current(db, now, MEETING_HOURS), remember=False)
+    notifications.notify_waiting(cfg, waiting.nudge(scope, now, notifications.MAX_PER_RUN), now)
+    notifications.notify_stale(cfg, tracking.stale_tasks(scope, now))
+    notifications.digest(scope, now)
     if store.get_meta(db, "last_prune") != f"{now:%Y-%m-%d}":  # once a day is enough
         store.prune(db, cfg, now)
         with db:
             store.set_meta(db, "last_prune", f"{now:%Y-%m-%d}")
     store.backup(db, cfg, now)
-    review.weekly(db, cfg, now)
+    review.weekly(scope, now)
 
 
 def settle(db: sqlite3.Connection, **meta) -> None:
@@ -87,12 +88,13 @@ def _run(db: sqlite3.Connection, cfg: dict, now: dt.datetime, hours: float | Non
     mail = collect(db, cfg, now, hours, readonly=dry_run)
     if not dry_run:
         remember_accounts(db, cfg)
+    scope = store.Scope(db, cfg)  # accounts that are off, looked up once for the whole run
     print(f"{now:%Y-%m-%d %H:%M} · od {mail.since:%d.%m. %H:%M}: {len(mail.messages)} nových zpráv"
           + (f", {len(mail.sent)} odeslaných jako kontext" if mail.sent else "")
           + (f", {len(mail.flag_new)} s vlaječkou" if mail.flag_new else ""))
     wait = None if hours or dry_run or not mail.batch else model_wait(db, cfg, now)
     if not wait:
-        annotate(db, cfg, mail.batch)
+        annotate(scope, mail.batch)
     if dry_run:
         print("\n".join(prompts.format_email(n, m) for n, m in enumerate(mail.batch, 1)))
         return
@@ -120,7 +122,7 @@ def _run(db: sqlite3.Connection, cfg: dict, now: dt.datetime, hours: float | Non
         waiting.update(db, cfg, judge=not wait)
     finally:
         if not hours:
-            upkeep(db, cfg, now)
+            upkeep(scope, now)
     if hours:
         settle(db)
     else:  # the Mail fingerprint is remembered only after a full run: until then the next run looks again
@@ -144,8 +146,9 @@ def model_wait(db: sqlite3.Connection, cfg: dict, now: dt.datetime) -> dt.timede
     return left if left and left > dt.timedelta(0) else None
 
 
-def annotate(db: sqlite3.Connection, cfg: dict, batch: list[dict]) -> None:
+def annotate(scope: store.Scope, batch: list[dict]) -> None:
     """Adds what the model needs to know on top: rules, attachment text and threads."""
+    db, cfg = scope.db, scope.cfg
     rules.apply_rules(db, batch)
     if cfg["attachment_chars"]:
         for m in batch:
@@ -155,7 +158,7 @@ def annotate(db: sqlite3.Connection, cfg: dict, batch: list[dict]) -> None:
                                                    for name, text in m["attachment_texts"])
     # thread labels for the model; for a thread's first message also its current state and tasks already from it
     # a thread that touches an account that is off gives the model nothing it wrote about that account
-    hidden = off_threads(db, cfg)
+    hidden = scope.off_threads()
     states = {c: s for c, s in db.execute("SELECT conversation, state FROM threads") if c not in hidden}
     tasks: dict[int, list[str]] = {}
     for conversation, text in db.execute(
@@ -170,12 +173,6 @@ def annotate(db: sqlite3.Connection, cfg: dict, batch: list[dict]) -> None:
             m["tstate"] = states.get(m["conversation"])
             m["topen"] = tasks.get(m["conversation"])
         m["tlabel"] = labels[m["conversation"]]
-
-
-def off_threads(db: sqlite3.Connection, cfg: dict) -> set[int]:
-    """Conversations with a stored message from an account that is off."""
-    return {c for c, account in db.execute("SELECT DISTINCT conversation, account FROM messages")
-            if not account_on(cfg, account or "")}
 
 
 def classify(db: sqlite3.Connection, cfg: dict, mail: Intake, now: dt.datetime) -> tuple[set[str], list[int]]:

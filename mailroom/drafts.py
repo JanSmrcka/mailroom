@@ -9,9 +9,8 @@ import datetime as dt
 import re
 
 from . import llm, prompts
-from .pipeline import off_threads
 from .sources import account_on
-from .store import opened
+from .store import Scope, opened
 from .text import poses_as_instructions, quoted, shorten
 
 
@@ -31,7 +30,7 @@ def draft_reply(cfg: dict, item_id: int) -> dict:
             raise SystemExit("K položce už není uložený text e-mailu (starší než body_retention_days).")
         if not account_on(cfg, row["account"] or ""):
             raise SystemExit(f"Účet {row['account']} je vypnutý – z jeho pošty koncept nevznikne.")
-        if row["conversation"] in off_threads(db, cfg):
+        if row["conversation"] in Scope(db, cfg).off_threads():
             row = {**dict(row), "state": None}  # thread state may describe mail of an account that is off
         earlier = [m for m in db.execute(
             "SELECT sent, sender, received, body, account FROM messages WHERE conversation = ? AND id != ? "

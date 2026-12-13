@@ -15,17 +15,17 @@ class Meetings(StoreCase):
                   waiting_for=[{"email": 3, "who": "Jiří Veselý", "what": "Approve"}])
         people = [{"name": "Jan Sokol", "email": "other@x"}, {"name": "", "email": "eva@x"},
                   {"name": "Jiri Vesely", "email": ""}]
-        self.assertEqual(meetings.related_items(self.db, people), {"actions": [1, 2], "waiting": [1]})
-        self.assertEqual(meetings.related_items(self.db, [{"name": "Petr Novak", "email": "petr@x"}]),
+        self.assertEqual(meetings.related_items(self.scope(), people), {"actions": [1, 2], "waiting": [1]})
+        self.assertEqual(meetings.related_items(self.scope(), [{"name": "Petr Novak", "email": "petr@x"}]),
                          {"actions": [], "waiting": []})
         soon = {"key": "1:1", "title": "Sync", "start": NOW + dt.timedelta(minutes=30), "attendees": people}
         later = {"key": "2:2", "title": "Later", "start": NOW + dt.timedelta(hours=5), "attendees": people}
         alone = {"key": "3:3", "title": "Nobody", "start": NOW + dt.timedelta(minutes=10),
                  "attendees": [{"name": "Petr Novak", "email": "petr@x"}]}
         for _ in range(2):   # second run no longer notifies
-            meetings.prep_meetings(self.db, self.cfg, NOW, [soon, later, alone])
+            meetings.prep_meetings(self.scope(), NOW, [soon, later, alone])
         self.assertEqual(self.notified, [("In 30 min · Sync", "2 open with attendees · waiting on 1")])
-        meetings.prep_meetings(self.db, self.cfg, NOW, [later])
+        meetings.prep_meetings(self.scope(), NOW, [later])
         self.assertEqual([r[0] for r in self.db.execute("SELECT key FROM meetings")], ["2:2"])
 
     def test_calendar_reader(self):
@@ -64,12 +64,12 @@ class Meetings(StoreCase):
         soon = {"key": "1:1", "title": "Sync", "start": NOW + dt.timedelta(minutes=30),
                 "attendees": [me, {"name": "", "email": "alice@x"}]}
         self.save([mail(1, sent=True, to="Dave <dave@x>")], waiting_for=[{"email": 1, "who": "Dave", "what": "x"}])
-        meetings.prep_meetings(self.db, self.cfg, NOW, [soon])      # my sent mail is not an "attendee"
+        meetings.prep_meetings(self.scope(), NOW, [soon])      # my sent mail is not an "attendee"
         self.assertEqual(self.notified, [])
         self.save([mail(2, conversation=2)], action_items=[action(1, "Answer Alice")])
-        meetings.prep_meetings(self.db, self.cfg, NOW, None)        # calendar cannot be read: nothing is deleted
-        meetings.prep_meetings(self.db, self.cfg, NOW + dt.timedelta(minutes=5), [soon])
-        meetings.prep_meetings(self.db, self.cfg, NOW + dt.timedelta(minutes=6), [soon])
+        meetings.prep_meetings(self.scope(), NOW, None)        # calendar cannot be read: nothing is deleted
+        meetings.prep_meetings(self.scope(), NOW + dt.timedelta(minutes=5), [soon])
+        meetings.prep_meetings(self.scope(), NOW + dt.timedelta(minutes=6), [soon])
         self.assertEqual(self.notified, [("In 25 min · Sync", "1 open with attendees")])
 
 

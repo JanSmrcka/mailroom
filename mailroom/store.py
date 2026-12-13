@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import contextlib
 import datetime as dt
+import functools
 import json
 import os
 import re
@@ -108,15 +109,44 @@ BRIEFS = "2"
 CLOSABLE = "('action', 'invite', 'promise')"
 # item order: high priority first (ORDER BY)
 BY_PRIORITY = "CASE i.priority WHEN 'high' THEN 0 WHEN 'low' THEN 2 ELSE 1 END"
-# rows of an account that is off are left out (needs `messages m`); the parameter is hidden_accounts()
-SHOWN = "COALESCE(m.account, '') NOT IN (SELECT value FROM json_each(?))"
+
+
+def shown(alias: str = "m") -> str:
+    """SQL condition leaving out rows of an account that is off (needs `messages <alias>`). It takes the
+    named parameter :off – pass Scope.params()."""
+    return f"COALESCE({alias}.account, '') NOT IN (SELECT value FROM json_each(:off))"
+
+
+SHOWN = shown()
+# conversations with a stored message from an account that is off (a subquery; takes :off)
+OFF_THREADS = f"SELECT DISTINCT x.conversation FROM messages x WHERE x.conversation IS NOT NULL AND NOT {shown('x')}"
 
 
 def hidden_accounts(db: sqlite3.Connection, cfg: dict) -> str:
-    """JSON list of the stored account names that are off – the parameter of SHOWN."""
+    """JSON list of the stored account names that are off – the :off parameter of SHOWN."""
     from .sources import account_on
     return json.dumps([a for (a,) in db.execute("SELECT DISTINCT account FROM messages WHERE account != ''")
                        if not account_on(cfg, a)], ensure_ascii=False)
+
+
+class Scope:
+    """The database as the reader sees it with the config's account switches. The accounts that are off
+    are looked up once, on first use, and then shared by every query of the run or command."""
+
+    def __init__(self, db: sqlite3.Connection, cfg: dict):
+        self.db, self.cfg = db, cfg
+
+    @functools.cached_property
+    def off(self) -> str:
+        return hidden_accounts(self.db, self.cfg)
+
+    def params(self, **values) -> dict:
+        """Named query parameters: :off for SHOWN plus `values`."""
+        return {"off": self.off, **values}
+
+    def off_threads(self) -> set[int]:
+        """Conversations with a stored message from an account that is off."""
+        return {c for (c,) in self.db.execute(OFF_THREADS, self.params())}
 
 
 # day of the run whose note the item belongs to (in queries with `runs r`)

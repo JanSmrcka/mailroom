@@ -92,7 +92,7 @@ class Waiting(StoreCase):
         self.patch(notifications, "notify", lambda cfg, title, text, url=None: urls.append(url) or
                    self.notified.append((title, text)))
         for _ in range(3):
-            notifications.notify_waiting(self.cfg, waiting.nudge(self.db, self.cfg, NOW, 4), NOW)
+            notifications.notify_waiting(self.cfg, waiting.nudge(self.scope(), NOW, 4), NOW)
         self.assertEqual(len(self.notified), 6)                                      # 4 + 2, none lost
         self.assertEqual(self.notified[0][0], "No reply for 5 d · Bob Brown")
         self.assertTrue(urls[0].endswith("?context=%7B%22select%22%3A%20%22w6%22%7D"), urls[0])

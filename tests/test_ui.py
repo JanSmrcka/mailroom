@@ -56,16 +56,16 @@ class State(StoreCase):
                   action_items=[action(n, f"Task {n}") for n in range(1, 7)])
         for item in (1, 2):
             ui.set_status(self.cfg, item, "dismissed")
-        self.assertEqual(feedback.suggestions(self.db, now), [])                 # twice means nothing yet
+        self.assertEqual(feedback.suggestions(self.scope(), now), [])                 # twice means nothing yet
         for item in (3, 4, 5):
             ui.set_status(self.cfg, item, "dismissed")
         ui.set_status(self.cfg, 6, "done")
-        found = feedback.suggestions(self.db, now)
+        found = feedback.suggestions(self.scope(), now)
         self.assertEqual([(f["key"], f["rule"], f["item"], f["count"], f["label"]) for f in found],
                          [("sender:noreply@x", "fyi", 3, 3, "Notifier"), ("thread:4", "mute", 5, 2, "Deploy")])
         rules.add_rule(self.cfg, "fyi", 3)                                       # an accepted suggestion disappears
         feedback.decline(self.db, "thread:4")                                    # so does a declined one
-        self.assertEqual(feedback.suggestions(self.db, now), [])
+        self.assertEqual(feedback.suggestions(self.scope(), now), [])
 
     def test_task_untouched_for_long_is_asked_about_once(self):
         old = NOW - dt.timedelta(days=20)
@@ -74,13 +74,13 @@ class State(StoreCase):
         self.patch(services, "health", lambda cfg, db: {"problems": []})
         self.assertEqual([(a["text"], a["stale"]) for a in ui.state(self.cfg, NOW)["actions"]],
                          [("Old task", True), ("Fresh task", False)])
-        notifications.notify_stale(self.cfg, tracking.stale_tasks(self.db, self.cfg, NOW))
-        notifications.notify_stale(self.cfg, tracking.stale_tasks(self.db, self.cfg, NOW + dt.timedelta(days=1)))
+        notifications.notify_stale(self.cfg, tracking.stale_tasks(self.scope(), NOW))
+        notifications.notify_stale(self.cfg, tracking.stale_tasks(self.scope(), NOW + dt.timedelta(days=1)))
         self.assertEqual(self.notified, [("Still relevant?", "Old task")])
         ui.keep(self.cfg, 1)                                                     # "Still open": valid, do not ask
         later = dt.datetime.now().astimezone() + dt.timedelta(days=1)
         self.assertEqual([a["stale"] for a in ui.state(self.cfg, later)["actions"]], [False, False])
-        self.assertEqual(tracking.stale_tasks(self.db, self.cfg, later), [])
+        self.assertEqual(tracking.stale_tasks(self.scope(), later), [])
         self.assertEqual(self.items("closed_by", "id = 1"), [(None,)])           # nothing else changed
 
     def test_weekly_review_note(self):
@@ -95,34 +95,40 @@ class State(StoreCase):
         self.save([mail(3, conversation=3)], action_items=[action(1, "Closed one")])
         ui.set_status(self.cfg, self.items("id", "text = 'Closed one'")[0][0], "done")
         friday = dt.datetime(2026, 12, 11, 15, 0).astimezone()
-        self.assertIsNone(review.weekly(self.db, self.cfg, friday.replace(hour=9)))      # before the set hour
-        path = review.weekly(self.db, self.cfg, friday)
+        self.assertIsNone(review.weekly(self.scope(), friday.replace(hour=9)))      # before the set hour
+        path = review.weekly(self.scope(), friday)
         self.assertEqual(path.name, "2026-W50 Mail review.md")
         text = path.read_text()
         for line in ("## Closed this week (1)", "- ✅ Closed one — *Alice* · you", "- 12 d · Long open — *Alice*",
                      "## Promised and not done", "- 3 d · **Bob Brown**: Confirm the date",
                      "- 1 of 1 tasks it proposed were real"):
             self.assertIn(line, text)
-        self.assertIsNone(review.weekly(self.db, self.cfg, friday.replace(hour=18)))     # once a week
+        self.assertIsNone(review.weekly(self.scope(), friday.replace(hour=18)))     # once a week
         with self.db:
             store.set_meta(self.db, "last_review", None)
         saturday = friday + dt.timedelta(days=1)
-        self.assertIsNone(review.weekly(self.db, self.cfg, friday - dt.timedelta(days=1)))    # not yet on Thursday
-        self.assertEqual(review.weekly(self.db, self.cfg, saturday.replace(hour=8)).name, path.name)   # missed Friday
-        self.patch(review, "write", lambda db, cfg, now: (_ for _ in ()).throw(PermissionError("vault")))
+        self.assertIsNone(review.weekly(self.scope(), friday - dt.timedelta(days=1)))    # not yet on Thursday
+        self.assertEqual(review.weekly(self.scope(), saturday.replace(hour=8)).name, path.name)   # missed Friday
+        self.patch(review, "write", lambda scope, now: (_ for _ in ()).throw(PermissionError("vault")))
         with self.db:
             store.set_meta(self.db, "last_review", None)
         with contextlib.redirect_stdout(io.StringIO()):
-            self.assertIsNone(review.weekly(self.db, self.cfg, saturday))        # cannot write: the run does not crash
+            self.assertIsNone(review.weekly(self.scope(), saturday))        # cannot write: the run does not crash
         notes.import_notes(self.db, self.cfg)                                            # review is no daily note
         self.assertEqual(self.items("status", "text = 'Long open'"), [("open",)])
+
+    def test_review_command_writes_the_note_now(self):
+        self.save([mail(1)], action_items=[action(1, "Long open")])
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertIsNone(cli._command(self.cfg, "review", []))
+        self.assertIn("Long open", (self.root / "notes" / out.getvalue().split("/notes/")[1].strip()).read_text())
 
     def test_meeting_prep_shows_people_what_is_open_and_shared_threads(self):
         self.save([mail(1, subject="Deploy"), mail(2, conversation=2, sender="Dave", address="dave@x", subject="Other")],
                   action_items=[action(1, "Deploy it")], threads=[{"email": 1, "state": "Alice waits."}])
         meeting = {"key": "7:1", "title": "Sync", "start": NOW + dt.timedelta(hours=2),
                    "attendees": [{"name": "Alice", "email": "alice@x"}, {"name": "Eve", "email": "eve@x"}]}
-        meetings.prep_meetings(self.db, {**self.cfg, "meeting_prep_minutes": 180}, NOW, [meeting])
+        meetings.prep_meetings(self.scope({**self.cfg, "meeting_prep_minutes": 180}), NOW, [meeting])
         prep = directory.meeting(self.cfg, "7:1", NOW)
         self.assertEqual(([a["text"] for a in prep["actions"]], [t["title"] for t in prep["threads"]]),
                          (["Deploy it"], ["Deploy"]))
@@ -171,7 +177,7 @@ class State(StoreCase):
         for item in (1, 2, 5, 6, 7):
             ui.set_status(self.cfg, item, "dismissed")
         ui.set_status(self.cfg, 3, "done")                                       # one acked from thread, one from Alice
-        self.assertEqual(feedback.suggestions(self.db, now), [])
+        self.assertEqual(feedback.suggestions(self.scope(), now), [])
 
     def test_snoozed_task_leaves_the_list_and_keeps_its_place_in_the_note(self):
         self.save([mail(1)], action_items=[action(1, "Deploy")])

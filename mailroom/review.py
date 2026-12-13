@@ -3,26 +3,26 @@
 from __future__ import annotations
 
 import datetime as dt
-import sqlite3
 from pathlib import Path
 
 from . import feedback
 from .notes import md, notes_dir, write_note
-from .store import CLOSABLE, SHOWN, get_meta, hidden_accounts, set_meta
+from .store import CLOSABLE, SHOWN, Scope, get_meta, set_meta
+from .waiting import waiting_rows
 
 CLOSED_BY = {"user": "you", "reply": "your reply", "unflag": "flag removed", "expired": "it passed",
              "cancelled": "cancelled"}
 
 
-def weekly(db: sqlite3.Connection, cfg: dict, now: dt.datetime) -> Path | None:
+def weekly(scope: Scope, now: dt.datetime) -> Path | None:
     """Writes the review once a week: on the first run from the set day and hour until week's end
     (a Mac asleep on Friday catches up at the weekend). If the note can't be written, retries next time."""
-    when = cfg.get("review")
+    db, when = scope.db, scope.cfg.get("review")
     week = f"{now.isocalendar()[0]}-W{now.isocalendar()[1]:02d}"
     if not when or (now.isoweekday(), now.hour) < (when["weekday"], when["hour"]) or get_meta(db, "last_review") == week:
         return None
     try:
-        path = write(db, cfg, now)
+        path = write(scope, now)
     except OSError as e:
         print(f"Týdenní přehled se nepodařilo zapsat ({e}) – zkusím to při příštím běhu.")
         return None
@@ -31,8 +31,9 @@ def weekly(db: sqlite3.Connection, cfg: dict, now: dt.datetime) -> Path | None:
     return path
 
 
-def write(db: sqlite3.Connection, cfg: dict, now: dt.datetime) -> Path:
+def write(scope: Scope, now: dt.datetime) -> Path:
     """Review of the last 7 days as note '<year>-W<week> Mail review.md'."""
+    db, cfg = scope.db, scope.cfg
     week = f"{now.isocalendar()[0]}-W{now.isocalendar()[1]:02d}"
     since = (now - dt.timedelta(days=7)).isoformat()
 
@@ -42,15 +43,15 @@ def write(db: sqlite3.Connection, cfg: dict, now: dt.datetime) -> Path:
     def link(row) -> str:
         return f" · [mail]({row['link']})" if row["link"] else ""
 
-    off = hidden_accounts(db, cfg)
     base = ("FROM items i JOIN runs r ON r.id = i.run_id LEFT JOIN messages m ON m.id = i.message_id "
             f"WHERE {SHOWN} AND ")
     closed = db.execute(f"SELECT i.text, i.status, i.closed_by, m.sender, m.link {base} i.kind IN {CLOSABLE} "
-                        "AND i.status != 'open' AND i.status_at >= ? ORDER BY i.status_at", (off, since)).fetchall()
+                        "AND i.status != 'open' AND i.status_at >= :since ORDER BY i.status_at",
+                        scope.params(since=since)).fetchall()
     opened = db.execute(f"SELECT i.text, i.kind, i.snoozed_until, COALESCE(i.created_at, r.at) AS at, m.sender, "
-                        f"m.link {base} i.kind IN {CLOSABLE} AND i.status = 'open' ORDER BY at", (off,)).fetchall()
-    waiting = db.execute("SELECT w.* FROM waiting w LEFT JOIN messages m ON m.id = w.message_id "
-                         f"WHERE w.status = 'open' AND {SHOWN} ORDER BY w.sent_at", (off,)).fetchall()
+                        f"m.link {base} i.kind IN {CLOSABLE} AND i.status = 'open' ORDER BY at",
+                        scope.params()).fetchall()
+    waiting = waiting_rows(db, f"{SHOWN} ORDER BY w.sent_at", scope.params())
     quality = feedback.quality(db, now, days=7)
     judged = quality["real"] + quality["wrong"]
 
