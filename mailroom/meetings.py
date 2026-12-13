@@ -1,4 +1,4 @@
-"""Schůzky z Kalendáře macOS: co mám otevřeného s účastníky a upozornění před schůzkou."""
+"""Meetings from macOS Calendar: what I have open with attendees, and a heads-up before the meeting."""
 
 from __future__ import annotations
 
@@ -14,14 +14,14 @@ from .people import my_addresses, same_person
 from .store import marks
 
 CALENDAR_DB = Path.home() / "Library" / "Group Containers" / "group.com.apple.calendar" / "Calendar.sqlitedb"
-APPLE_EPOCH = 978307200  # kalendář počítá vteřiny od 1. 1. 2001
-CANCELLED = 3            # CalendarItem.status zrušené schůzky
+APPLE_EPOCH = 978307200  # the calendar counts seconds since 2001-01-01
+CANCELLED = 3            # CalendarItem.status of a cancelled meeting
 
 
 def upcoming_meetings(now: dt.datetime, hours: float = 24, limit: int = 30) -> list[dict] | None:
-    """Schůzky s účastníky v příštích hodinách, bez zrušených (jen čtení). None = kalendář teď
-    nejde přečíst (chybí přístup, jiná podoba databáze). Hromadné akce nad `limit` účastníků
-    se vynechávají."""
+    """Meetings with attendees in the coming hours, without cancelled ones (read only). None = the
+    calendar can't be read now (no access, different database shape). Mass events over `limit`
+    attendees are skipped."""
     start = now.timestamp() - APPLE_EPOCH
     out = []
     try:
@@ -45,8 +45,8 @@ def upcoming_meetings(now: dt.datetime, hours: float = 24, limit: int = 30) -> l
 
 
 def _attendees(con: sqlite3.Connection, event_id: int) -> list[dict]:
-    """Účastníci schůzky kromě mě, každý jednou. (U schůzek z Exchange kalendář příznak is_self
-    nenastavuje; kdo jsem já, říká CalendarItem.self_attendee_id.)"""
+    """Meeting attendees except me, each once. (For Exchange meetings the calendar doesn't set
+    is_self; CalendarItem.self_attendee_id says who I am.)"""
     people = {}
     for name, address in con.execute(
             "SELECT COALESCE(i.display_name, ''), COALESCE(p.email, i.address, '') FROM Participant p "
@@ -59,8 +59,8 @@ def _attendees(con: sqlite3.Connection, event_id: int) -> list[dict]:
 
 
 def related_items(db: sqlite3.Connection, attendees: list[dict]) -> dict[str, list[int]]:
-    """Otevřené úkoly ze zpráv účastníků schůzky a čekání na jejich odpověď. Účastník se pozná
-    podle adresy, jinak podle celého jména; čtenář sám se mezi účastníky nepočítá."""
+    """Open tasks from attendees' messages and waits for their reply. An attendee is matched
+    by address, else by full name; the reader is not counted among attendees."""
     mine = my_addresses(db)
     others = [p for p in attendees if p["email"] not in mine]
 
@@ -80,10 +80,10 @@ def related_items(db: sqlite3.Connection, attendees: list[dict]) -> dict[str, li
 
 
 def prep_meetings(db: sqlite3.Connection, cfg: dict, now: dt.datetime, meetings: list[dict] | None) -> None:
-    """Uloží nadcházející schůzky pro UI a krátce před schůzkou upozorní, co s účastníky visí.
-    Upozorní jednou; dokud není o čem, zkouší to při každém běhu až do začátku schůzky."""
+    """Stores upcoming meetings for the UI and shortly before a meeting notifies what is pending with
+    attendees. Notifies once; while there is nothing to say, retries each run until the meeting starts."""
     if meetings is None:
-        return  # kalendář nejde přečíst: co víme z minula, necháme být
+        return  # calendar can't be read: leave what we know from before
     _remember(db, meetings)
     minutes = cfg.get("meeting_prep_minutes")
     for m in meetings:
@@ -104,7 +104,7 @@ def prep_meetings(db: sqlite3.Connection, cfg: dict, now: dt.datetime, meetings:
 
 
 def _remember(db: sqlite3.Connection, meetings: list[dict]) -> None:
-    """Tabulka meetings = právě nadcházející schůzky; příznak `notified` přežívá."""
+    """Table meetings = currently upcoming meetings; the `notified` flag survives."""
     keys = [m["key"] for m in meetings]
     with db:
         db.execute(f"DELETE FROM meetings WHERE key NOT IN ({marks(keys)})", keys)
@@ -116,7 +116,7 @@ def _remember(db: sqlite3.Connection, meetings: list[dict]) -> None:
 
 
 def stored(db: sqlite3.Connection, now: dt.datetime) -> list[dict]:
-    """Uložené schůzky od teď dál, s tím, co s účastníky visí (pro UI)."""
+    """Stored meetings from now on, with what is pending with attendees (for the UI)."""
     out = []
     for m in db.execute("SELECT * FROM meetings WHERE start > ? ORDER BY start", (now.isoformat(),)):
         attendees = json.loads(m["attendees"])

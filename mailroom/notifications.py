@@ -1,4 +1,4 @@
-"""Upozornění macOS: nové úkoly po běhu a ranní souhrn."""
+"""macOS notifications: new tasks after a run and the morning digest."""
 
 from __future__ import annotations
 
@@ -12,10 +12,10 @@ from urllib.parse import quote
 from . import config, feedback
 from .store import BY_PRIORITY, get_meta, set_meta
 
-# kam vede klik na upozornění bez vlastního e-mailu: seznam úkolů v Raycastu
+# where a click on a notification without its own e-mail leads: the task list in Raycast
 def _extension_url() -> str:
-    """Odkaz na seznam úkolů v Raycastu. Autora a název rozšíření čte z raycast/package.json
-    v repozitáři – kdo si rozšíření naimportuje pod svým jménem, má odkaz správně."""
+    """Link to the task list in Raycast. Reads extension author and name from raycast/package.json
+    in the repo – whoever imports the extension under their own name gets a correct link."""
     try:
         manifest = json.loads((config.ENTRY_POINT.parent / "raycast" / "package.json").read_text(encoding="utf-8"))
         return f"raycast://extensions/{manifest['author']}/{manifest['name']}/actions"
@@ -25,11 +25,11 @@ def _extension_url() -> str:
 
 UI_URL = _extension_url()
 TERMINAL_NOTIFIER = ("/opt/homebrew/bin/terminal-notifier", "/usr/local/bin/terminal-notifier")
-MAX_PER_RUN = 4  # víc upozornění z jednoho běhu se shrne do jednoho
+MAX_PER_RUN = 4  # more notifications from one run get merged into one
 
 
 def notify(cfg: dict, title: str, text: str, url: str | None = None) -> None:
-    """macOS notifikace; s terminal-notifier (brew) klik otevře `url`."""
+    """macOS notification; with terminal-notifier (brew) a click opens `url`."""
     if cfg.get("notify") in (False, "off"):
         return
     title, text = title[:120], text[:300]
@@ -43,12 +43,12 @@ def notify(cfg: dict, title: str, text: str, url: str | None = None) -> None:
 
 
 def _quoted(text: str) -> str:
-    """Řetězec pro AppleScript."""
+    """String literal for AppleScript."""
     return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
 def notify_run(db: sqlite3.Connection, cfg: dict, created: list[int], count: int) -> None:
-    """Po běhu: každý nový úkol pro čtenáře a každá zpráva s vysokou prioritou; klik otevře e-mail."""
+    """After a run: each new task for the reader and each high-priority message; a click opens the e-mail."""
     if cfg.get("notify") in (True, "all"):
         notify(cfg, "Mailroom", f"{count} new messages", UI_URL)
     rows = db.execute(
@@ -65,19 +65,19 @@ def notify_run(db: sqlite3.Connection, cfg: dict, created: list[int], count: int
 
 
 def ui_url(**context) -> str:
-    """Odkaz do seznamu v Raycastu; `context` mu řekne, co má ukázat (schůzku, řádek)."""
+    """Link into the Raycast list; `context` tells it what to show (meeting, row)."""
     return UI_URL + ("?context=" + quote(json.dumps(context)) if context else "")
 
 
 def notify_waiting(cfg: dict, rows: list, now: dt.datetime) -> None:
-    """Na odpověď se čeká déle, než je vaše lhůta: klik vede na řádek, odkud jde poslat připomínka."""
+    """A reply is overdue past your limit: a click leads to the row where a follow-up can be sent."""
     for r in rows:
         days = (now - dt.datetime.fromisoformat(r["sent_at"])).days
         notify(cfg, f"No reply for {days} d · {r['recipient']}", r["question"], ui_url(select=f"w{r['id']}"))
 
 
 def notify_stale(cfg: dict, rows: list) -> None:
-    """Úkoly, se kterými se dlouho nic nestalo: jedno upozornění na všechny."""
+    """Tasks untouched for a long time: one notification for all."""
     if rows:
         title = "Still relevant?" if len(rows) == 1 else f"{len(rows)} tasks open for a long time – still relevant?"
         notify(cfg, title, rows[0]["text"] + (f" (+{len(rows) - 1} more)" if len(rows) > 1 else ""),
@@ -85,7 +85,7 @@ def notify_stale(cfg: dict, rows: list) -> None:
 
 
 def notify_woken(cfg: dict, rows: list) -> None:
-    """Odložené úkoly jsou zpět mezi otevřenými."""
+    """Snoozed tasks are back among the open ones."""
     for r in rows[:MAX_PER_RUN]:
         notify(cfg, f"Back from snooze · {r['sender'] or 'mail'}", r["text"], r["link"] or UI_URL)
     if len(rows) > MAX_PER_RUN:
@@ -93,7 +93,7 @@ def notify_woken(cfg: dict, rows: list) -> None:
 
 
 def digest(db: sqlite3.Connection, cfg: dict, now: dt.datetime) -> None:
-    """Jednou denně po `digest_hour`: co je otevřené, co hoří, na co čekáte."""
+    """Once a day after `digest_hour`: what is open, what is urgent, what you are waiting for."""
     hour, today = cfg.get("digest_hour"), f"{now:%Y-%m-%d}"
     if hour is None or now.hour < hour or get_meta(db, "last_digest") == today:
         return
@@ -107,7 +107,7 @@ def digest(db: sqlite3.Connection, cfg: dict, now: dt.datetime) -> None:
                 "AND snoozed_until IS NULL AND due <= ?", today)
     waiting = count("SELECT count(*) FROM waiting WHERE status = 'open' AND sent_at <= ?",
                     (now - dt.timedelta(days=cfg["waiting_days"])).isoformat())
-    week = feedback.quality(db, now, days=7) if now.isoweekday() == 1 else None  # v pondělí i jak třídil model
+    week = feedback.quality(db, now, days=7) if now.isoweekday() == 1 else None  # on Mondays also how the model sorted
     judged = week and week["real"] + week["wrong"]
     if opened or waiting or judged:
         notify(cfg, f"Mail · {opened} open action{'s' * (opened != 1)}",

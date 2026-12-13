@@ -1,9 +1,9 @@
-"""Zpětná vazba z kliknutí: co uživatel řekl o tom, jak model e-mail zařadil.
+"""Feedback from clicks: what the user said about how the model sorted an e-mail.
 
-Každé „hotovo“ u úkolu říká, že úkol byl skutečný, každé „není úkol“, že se model spletl,
-a „udělat z toho úkol“, že ho přehlédl. Z toho se počítá přesnost (kolik úkolů bylo skutečných)
-a ukládají se vzorky – e-mail i s očekávaným zařazením – na kterých jde změřit změna zadání
-nebo modelu (tests/eval_model.py --mine). Vzorky jsou vaše pošta: zůstávají v databázi.
+Each „done“ on a task says the task was real, each „not a task“ that the model was wrong,
+and „make it a task“ that it missed one. From this we compute precision (how many tasks were real)
+and store samples – the e-mail with its expected placement – for measuring a prompt or model
+change (tests/eval_model.py --mine). Samples are your mail: they stay in the database.
 """
 
 from __future__ import annotations
@@ -15,14 +15,14 @@ import sqlite3
 from .store import get_meta, set_meta
 from .text import thread_title
 
-SUGGEST_AFTER = 3   # po kolika „není úkol“ od jednoho odesílatele navrhnout pravidlo
+SUGGEST_AFTER = 3   # after how many „not a task“ from one sender to suggest a rule
 SUGGEST_DAYS = 60
 
 
 def record(db: sqlite3.Connection, item_id: int, expect: str, said: str | None = None) -> None:
-    """Zapíše verdikt k položce: `expect` = action | other (co to opravdu je), `said` = jak ji
-    zařadil model (výchozí: její druh). Jen u položek od modelu s uloženým textem e-mailu;
-    úkol z vlaječky nebo pozvánka o modelu nic neříká. Volající drží transakci."""
+    """Records a verdict on an item: `expect` = action | other (what it really is), `said` = how the
+    model sorted it (default: its kind). Only for model items with stored e-mail text; a task from
+    a flag or an invitation says nothing about the model. Caller holds the transaction."""
     row = db.execute(
         "SELECT i.kind, i.origin, m.id AS message_id, m.sent, m.sender, m.address, m.subject, m.body "
         "FROM items i JOIN messages m ON m.id = i.message_id WHERE i.id = ?", (item_id,)).fetchone()
@@ -32,7 +32,7 @@ def record(db: sqlite3.Connection, item_id: int, expect: str, said: str | None =
         "SELECT p.name, p.address FROM message_people mp JOIN people p ON p.id = mp.person_id "
         "WHERE mp.message_id = ? AND mp.role = 'to' ORDER BY p.id", (row["message_id"],)))
     before = db.execute("SELECT said FROM feedback WHERE item_id = ?", (item_id,)).fetchone()
-    db.execute(  # co tvrdil model, se nemění: úkol, který jste si udělali sami, zůstává „přehlédnutý“
+    db.execute(  # what the model said doesn't change: a task you made yourself stays „missed“
         "INSERT OR REPLACE INTO feedback (item_id, expect, said, at, sender, recipients, subject, body) "
         "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         (item_id, expect, before[0] if before else said or row["kind"], dt.datetime.now().astimezone().isoformat(),
@@ -40,14 +40,14 @@ def record(db: sqlite3.Connection, item_id: int, expect: str, said: str | None =
 
 
 def forget(db: sqlite3.Connection, item_id: int) -> None:
-    """Uživatel si to rozmyslel (vrátil úkol mezi otevřené): verdikt o úkolu od modelu padá.
-    Že úkol model přehlédl (udělali jste si ho sami), platí dál. Volající drží transakci."""
+    """User changed their mind (reopened the task): the verdict on the model's task is dropped.
+    That the model missed a task (you made it yourself) still stands. Caller holds the transaction."""
     db.execute("DELETE FROM feedback WHERE item_id = ? AND said = 'action'", (item_id,))
 
 
 def quality(db: sqlite3.Connection, now: dt.datetime, days: int = 30) -> dict:
-    """Jak model třídil za poslední dny podle toho, co uživatel odklikl: `real` = úkoly, které
-    úkolem byly, `wrong` = úkoly, které jím nebyly, `missed` = úkoly, které model nenabídl."""
+    """How the model sorted over recent days, per the user's clicks: `real` = tasks that were
+    tasks, `wrong` = tasks that weren't, `missed` = tasks the model didn't propose."""
     since = (now - dt.timedelta(days=days)).isoformat()
     counts = dict(db.execute(
         "SELECT CASE WHEN said != 'action' THEN 'missed' WHEN expect = 'action' THEN 'real' ELSE 'wrong' END, "
@@ -58,14 +58,14 @@ def quality(db: sqlite3.Connection, now: dt.datetime, days: int = 30) -> dict:
 
 
 def cases(db: sqlite3.Connection) -> list[dict]:
-    """Vzorky pro měření třídění: e-mail a co s ním mělo být."""
+    """Samples for measuring sorting: the e-mail and what should have happened to it."""
     return [dict(r) for r in db.execute("SELECT * FROM feedback ORDER BY at")]
 
 
 def suggestions(db: sqlite3.Connection, now: dt.datetime) -> list[dict]:
-    """Pravidla, která se nabízejí sama: odesílatel, jehož „úkoly“ jste opakovaně odmítli a žádný
-    neuznali → „vždy FYI“; vlákno, kde se to stalo aspoň dvakrát → ztlumit. `item` je položka,
-    ze které se pravidlo založí (rule fyi|mute ITEM). Co jste odmítli, už se nenabízí."""
+    """Rules that suggest themselves: a sender whose „tasks“ you repeatedly dismissed and never
+    accepted → „always FYI“; a thread where it happened at least twice → mute. `item` is the item
+    the rule is created from (rule fyi|mute ITEM). Suggestions you declined are not offered again."""
     since = (now - dt.timedelta(days=SUGGEST_DAYS)).isoformat()
     declined = set(json.loads(get_meta(db, "declined_suggestions") or "[]"))
     ruled = {(r["kind"], r["key"]) for r in db.execute("SELECT kind, key FROM rules")}
@@ -76,7 +76,7 @@ def suggestions(db: sqlite3.Connection, now: dt.datetime) -> list[dict]:
     accepted = db.execute(
         "SELECT m.address, m.conversation FROM feedback f JOIN items i ON i.id = f.item_id "
         "JOIN messages m ON m.id = i.message_id WHERE f.expect = 'action' AND f.at >= ?", (since,)).fetchall()
-    # komu (a kterému vláknu) jste nějaký úkol uznali, tomu se pravidlo nenabízí; ani vám samotným
+    # no rule suggested for a sender (or thread) where you accepted any task; nor for yourself
     trusted = {r[0] for r in accepted} | {r[0] for r in db.execute("SELECT address FROM people WHERE me = 1")}
     live = {r[1] for r in accepted}
     senders: dict[str, list] = {}
@@ -97,7 +97,7 @@ def suggestions(db: sqlite3.Connection, now: dt.datetime) -> list[dict]:
 
 
 def decline(db: sqlite3.Connection, key: str) -> None:
-    """Tenhle návrh už nenabízet."""
+    """Don't offer this suggestion again."""
     with db:
         declined = set(json.loads(get_meta(db, "declined_suggestions") or "[]")) | {key}
         set_meta(db, "declined_suggestions", json.dumps(sorted(declined)))

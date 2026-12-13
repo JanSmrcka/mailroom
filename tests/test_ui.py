@@ -1,4 +1,4 @@
-"""Stav pro Raycast."""
+"""State for Raycast."""
 import contextlib
 import datetime as dt
 import io
@@ -32,9 +32,9 @@ class State(StoreCase):
                   important=[{"email": 3, "note": "Please send the report", "priority": "normal"}])
         ui.set_status(self.cfg, 1, "done")
         ui.set_status(self.cfg, 2, "dismissed")
-        ui.make_task(self.cfg, 3)                                     # model úkol přehlédl
-        ui.set_status(self.cfg, self.items("id", "origin = 'flag'")[0][0], "done")   # vlaječka o modelu nic neříká
-        ui.set_status(self.cfg, 3, "done")                            # ručně udělaný úkol také ne
+        ui.make_task(self.cfg, 3)                                     # the model missed the task
+        ui.set_status(self.cfg, self.items("id", "origin = 'flag'")[0][0], "done")   # flag says nothing of model
+        ui.set_status(self.cfg, 3, "done")                            # nor does a manually made task
         self.assertEqual(self.items("kind, status, origin", "id = 3"), [("action", "done", "user")])
         quality = feedback.quality(self.db, dt.datetime.now().astimezone())
         self.assertEqual((quality["real"], quality["wrong"], quality["missed"], quality["precision"]), (1, 1, 1, 0.5))
@@ -43,7 +43,7 @@ class State(StoreCase):
                          [("Real", "action", "action"), ("Noise", "action", "other"), ("Missed", "important", "action")])
         self.assertEqual((cases[0]["sender"], cases[0]["recipients"], cases[0]["body"]),
                          ("Alice <alice@x>", "Bob Brown <bob@x>, Carol White <carol@x>", "Can you deploy?"))
-        ui.set_status(self.cfg, 2, "open")                            # rozmyslel jsem si to
+        ui.set_status(self.cfg, 2, "open")                            # I changed my mind
         self.assertEqual(feedback.quality(self.db, dt.datetime.now().astimezone())["wrong"], 0)
         with self.assertRaises(SystemExit):
             ui.make_task(self.cfg, 1)
@@ -56,15 +56,15 @@ class State(StoreCase):
                   action_items=[action(n, f"Task {n}") for n in range(1, 7)])
         for item in (1, 2):
             ui.set_status(self.cfg, item, "dismissed")
-        self.assertEqual(feedback.suggestions(self.db, now), [])                 # dvakrát ještě nic neznamená
+        self.assertEqual(feedback.suggestions(self.db, now), [])                 # twice means nothing yet
         for item in (3, 4, 5):
             ui.set_status(self.cfg, item, "dismissed")
         ui.set_status(self.cfg, 6, "done")
         found = feedback.suggestions(self.db, now)
         self.assertEqual([(f["key"], f["rule"], f["item"], f["count"], f["label"]) for f in found],
                          [("sender:noreply@x", "fyi", 3, 3, "Notifier"), ("thread:4", "mute", 5, 2, "Deploy")])
-        rules.add_rule(self.cfg, "fyi", 3)                                       # přijatý návrh zmizí
-        feedback.decline(self.db, "thread:4")                                    # odmítnutý také
+        rules.add_rule(self.cfg, "fyi", 3)                                       # an accepted suggestion disappears
+        feedback.decline(self.db, "thread:4")                                    # so does a declined one
         self.assertEqual(feedback.suggestions(self.db, now), [])
 
     def test_task_untouched_for_long_is_asked_about_once(self):
@@ -77,11 +77,11 @@ class State(StoreCase):
         notifications.notify_stale(self.cfg, tracking.stale_tasks(self.db, self.cfg, NOW))
         notifications.notify_stale(self.cfg, tracking.stale_tasks(self.db, self.cfg, NOW + dt.timedelta(days=1)))
         self.assertEqual(self.notified, [("Still relevant?", "Old task")])
-        ui.keep(self.cfg, 1)                                                     # „Still open“: platí, neptat se
+        ui.keep(self.cfg, 1)                                                     # "Still open": valid, do not ask
         later = dt.datetime.now().astimezone() + dt.timedelta(days=1)
         self.assertEqual([a["stale"] for a in ui.state(self.cfg, later)["actions"]], [False, False])
         self.assertEqual(tracking.stale_tasks(self.db, self.cfg, later), [])
-        self.assertEqual(self.items("closed_by", "id = 1"), [(None,)])           # nic dalšího se nezměnilo
+        self.assertEqual(self.items("closed_by", "id = 1"), [(None,)])           # nothing else changed
 
     def test_weekly_review_note(self):
         week_ago = NOW - dt.timedelta(days=9)
@@ -89,13 +89,13 @@ class State(StoreCase):
                   action_items=[action(1, "Long open")],
                   waiting_for=[{"email": 2, "who": "Bob Brown", "what": "Confirm the date"}],
                   promises=[{"email": 2, "what": "Send the plan", "due": ""}], now=week_ago)
-        self.assertEqual(self.items("kind", "kind = 'promise'"), [])                     # není z právě odeslané zprávy
+        self.assertEqual(self.items("kind", "kind = 'promise'"), [])                     # not from a just-sent message
         self.save([mail(4, conversation=4, sent=True, new=True)],
                   promises=[{"email": 1, "what": "Send the plan", "due": ""}], now=week_ago)
         self.save([mail(3, conversation=3)], action_items=[action(1, "Closed one")])
         ui.set_status(self.cfg, self.items("id", "text = 'Closed one'")[0][0], "done")
         friday = dt.datetime(2026, 12, 11, 15, 0).astimezone()
-        self.assertIsNone(review.weekly(self.db, self.cfg, friday.replace(hour=9)))      # před nastavenou hodinou
+        self.assertIsNone(review.weekly(self.db, self.cfg, friday.replace(hour=9)))      # before the set hour
         path = review.weekly(self.db, self.cfg, friday)
         self.assertEqual(path.name, "2026-W50 Mail review.md")
         text = path.read_text()
@@ -103,18 +103,18 @@ class State(StoreCase):
                      "## Promised and not done", "- 3 d · **Bob Brown**: Confirm the date",
                      "- 1 of 1 tasks it proposed were real"):
             self.assertIn(line, text)
-        self.assertIsNone(review.weekly(self.db, self.cfg, friday.replace(hour=18)))     # jednou týdně
+        self.assertIsNone(review.weekly(self.db, self.cfg, friday.replace(hour=18)))     # once a week
         with self.db:
             store.set_meta(self.db, "last_review", None)
         saturday = friday + dt.timedelta(days=1)
-        self.assertIsNone(review.weekly(self.db, self.cfg, friday - dt.timedelta(days=1)))    # ve čtvrtek ještě ne
-        self.assertEqual(review.weekly(self.db, self.cfg, saturday.replace(hour=8)).name, path.name)   # zmeškaný pátek
+        self.assertIsNone(review.weekly(self.db, self.cfg, friday - dt.timedelta(days=1)))    # not yet on Thursday
+        self.assertEqual(review.weekly(self.db, self.cfg, saturday.replace(hour=8)).name, path.name)   # missed Friday
         self.patch(review, "write", lambda db, cfg, now: (_ for _ in ()).throw(PermissionError("vault")))
         with self.db:
             store.set_meta(self.db, "last_review", None)
         with contextlib.redirect_stdout(io.StringIO()):
-            self.assertIsNone(review.weekly(self.db, self.cfg, saturday))        # nejde zapsat: běh nespadne
-        notes.import_notes(self.db, self.cfg)                                            # přehled není poznámka dne
+            self.assertIsNone(review.weekly(self.db, self.cfg, saturday))        # cannot write: the run does not crash
+        notes.import_notes(self.db, self.cfg)                                            # review is no daily note
         self.assertEqual(self.items("status", "text = 'Long open'"), [("open",)])
 
     def test_meeting_prep_shows_people_what_is_open_and_shared_threads(self):
@@ -130,9 +130,9 @@ class State(StoreCase):
         self.assertEqual(notifications.ui_url(meeting="7:1"),
                          notifications.UI_URL + "?context=%7B%22meeting%22%3A%20%227%3A1%22%7D")
         self.assertTrue(notifications.UI_URL.startswith("raycast://extensions/"))
-        ui.snooze(self.cfg, 1, "2027-01-15")                                     # odložený úkol se nepočítá
+        ui.snooze(self.cfg, 1, "2027-01-15")                                     # a snoozed task does not count
         self.assertEqual(directory.meeting(self.cfg, "7:1", NOW)["actions"], [])
-        for key, when in (("nope", NOW), ("7:1", NOW + dt.timedelta(hours=3))):  # neznámá / už začala
+        for key, when in (("nope", NOW), ("7:1", NOW + dt.timedelta(hours=3))):  # unknown / already started
             with self.assertRaises(SystemExit):
                 directory.meeting(self.cfg, key, when)
 
@@ -142,35 +142,35 @@ class State(StoreCase):
         with self.db:
             self.db.execute("UPDATE items SET replied_at = '2026-12-08T10:00', origin = 'flag' WHERE id = 1")
         before = self.items("status, closed_by, replied_at, kept_at", "id = 1")
-        ui.set_status(self.cfg, 1, "done")                                       # omylem …
-        ui.undo(self.cfg, 1)                                                     # … a zpět
+        ui.set_status(self.cfg, 1, "done")                                       # by mistake …
+        ui.undo(self.cfg, 1)                                                     # … and back
         self.assertEqual(self.items("status, closed_by, replied_at, kept_at", "id = 1"), before)
         self.assertIn("💬 replied", self.note())
         with self.assertRaises(SystemExit):
-            ui.undo(self.cfg, 1)                                                 # podruhé už není co vracet
-        ui.keep(self.cfg, 1)                                                     # „Still open“
+            ui.undo(self.cfg, 1)                                                 # second time there is nothing to undo
+        ui.keep(self.cfg, 1)                                                     # "Still open"
         self.assertEqual(self.items("status, closed_by, replied_at, kept_at IS NOT NULL", "id = 1"),
                          [("open", None, None, 1)])
-        ui.make_task(self.cfg, 2)                                                # přehlédnutý úkol …
+        ui.make_task(self.cfg, 2)                                                # a missed task …
         ui.set_status(self.cfg, 2, "done")
         ui.set_status(self.cfg, 2, "open")
         ui.undo(self.cfg, 2)
         self.assertEqual(self.items("status", "id = 2"), [("done",)])
         quality = feedback.quality(self.db, dt.datetime.now().astimezone())
-        self.assertEqual((quality["missed"], quality["real"]), (1, 0))           # … zůstává „přehlédnutý“
+        self.assertEqual((quality["missed"], quality["real"]), (1, 0))           # … stays "missed"
         self.patch(services, "health", lambda cfg, db: {"problems": []})
         state = ui.state(self.cfg)
         self.assertEqual([(i["id"], bool(i["tasked"])) for i in state["recent"]], [(1, True), (2, True)])
 
     def test_suggestions_spare_people_and_threads_i_take_tasks_from(self):
         now = dt.datetime.now().astimezone()
-        self.save([mail(9, conversation=9, sent=True)])                          # odtud známe moji adresu
+        self.save([mail(9, conversation=9, sent=True)])                          # this tells us my address
         self.save([mail(n, conversation=4, subject="Thread", minutes=n) for n in (1, 2, 3, 4)]
                   + [mail(n, conversation=n, sender="Me", address="me@x", subject="Note to self") for n in (5, 6, 7)],
                   action_items=[action(n, f"Task {n}") for n in range(1, 8)])
         for item in (1, 2, 5, 6, 7):
             ui.set_status(self.cfg, item, "dismissed")
-        ui.set_status(self.cfg, 3, "done")                                       # z vlákna i od Alice jeden uznán
+        ui.set_status(self.cfg, 3, "done")                                       # one acked from thread, one from Alice
         self.assertEqual(feedback.suggestions(self.db, now), [])
 
     def test_snoozed_task_leaves_the_list_and_keeps_its_place_in_the_note(self):
@@ -185,10 +185,10 @@ class State(StoreCase):
         self.assertIn("💤 until the thread moves", self.note())
         with self.db:
             self.db.execute("UPDATE items SET replied_at = '2026-12-08'")
-        ui.snooze(self.cfg, 1, "off")                                 # vzbudit hned: značka „odpovězeno“ zůstává
+        ui.snooze(self.cfg, 1, "off")                                 # wake now: the "replied" mark stays
         self.assertEqual(self.items("status, snoozed_until, replied_at"), [("open", None, "2026-12-08")])
         ui.snooze(self.cfg, 1, "thread")
-        ui.set_status(self.cfg, 1, "open")                            # vrácení ruší odklad i značku
+        ui.set_status(self.cfg, 1, "open")                            # reopening clears both snooze and mark
         self.assertEqual(self.items("status, snoozed_until, replied_at"), [("open", None, None)])
         for wrong in ("someday", "2026-13-45"):
             with self.assertRaises(SystemExit):
@@ -235,7 +235,7 @@ class State(StoreCase):
 
 
 class CommandLine(StoreCase):
-    """Co uvidí uživatel a agent, když se něco pokazí."""
+    """What the user and the agent see when something goes wrong."""
 
     def run_cli(self, *argv):
         self.patch(sys, "argv", ["mailroom.py", *argv])
@@ -250,7 +250,7 @@ class CommandLine(StoreCase):
             with self.assertRaises(SystemExit) as failed:
                 self.run_cli()
             self.assertIn("nejde načíst", str(failed.exception))
-        self.assertEqual([title for title, _ in self.notified], ["Mailroom failed"])     # jen poprvé
+        self.assertEqual([title for title, _ in self.notified], ["Mailroom failed"])     # only the first time
         self.assertIn("nejde načíst", store.get_meta(self.db, "last_error"))
         for bad in ('{"lookback_hours": "96"}', '{"ignore": 5}', '[1]', '{"schedule": 30}', '{"schedule": {"hour": 7}}',
                     '{"schedule": {"every_minutes": 0}}', '{"review": {"weekday": 8, "hour": 14}}'):

@@ -1,4 +1,4 @@
-"""Jedna zpráva na disku (.emlx): hlavičky, text, pozvánka na schůzku a text příloh."""
+"""One message on disk (.emlx): headers, text, meeting invitation and attachment text."""
 
 from __future__ import annotations
 
@@ -17,20 +17,20 @@ from pathlib import Path
 
 from .text import printable, shorten
 
-# Kde v odpovědi začíná citovaná historie:
-# „On <datum> … wrote:“ / „Dne <datum> … napsal(a):“ – řádek s číslicí, který tím končí
-# (v běžné větě „… nám napsal, že …“ text pokračuje)
+# Where the quoted history starts in a reply:
+# "On <date> … wrote:" / "Dne <date> … napsal(a):" – a line with a digit that ends with it
+# (in an ordinary sentence "… nám napsal, že …" the text goes on)
 REPLY_MARKER = re.compile(
     r"(?m)^(?:On [^\n]*\d[^\n]{0,200}(?:\n[^\n]{0,80})?\bwrote:"
     r"|Dne [^\n]*\d[^\n]{0,200}(?:\n[^\n]{0,80})?\bnapsal(?:\(a\)|a)?(?: uživatel[^\n:]{0,80})?:)[ \t]*$")
-# hlavička Outlooku: řádek From:/Od: a hned pod ním (do pěti řádků) datum odeslání i předmět
+# Outlook header: a From:/Od: line and right below it (within five lines) both the sent date and subject
 _SENT, _SUBJECT = r"(?:Sent|Odesláno|Date|Datum):", r"(?:Subject|Předmět):"
 QUOTE_HEADER = re.compile(
     rf"(?m)^[ \t]*(?:From|Od):[^\n]*\n(?=(?:[^\n]*\n){{0,4}}?[ \t]*{_SENT})(?=(?:[^\n]*\n){{0,4}}?[ \t]*{_SUBJECT})")
 ORIGINAL = re.compile(r"(?m)^[ \t]*-{2,}[ ]*(?:Original Message|Původní zpráva)[ ]*-{2,}")
-FORWARD = re.compile(r"^\s*(?:fw|fwd|wg|tr)\s*:", re.I)  # u přeposlané zprávy je obsahem právě ta historie
+FORWARD = re.compile(r"^\s*(?:fw|fwd|wg|tr)\s*:", re.I)  # in a forwarded message that history is the content
 
-MAX_PART_CHARS = 500_000    # text jedné části zprávy; delší se ořízne dřív, než na něj jdou vzory
+MAX_PART_CHARS = 500_000    # text of one message part; longer is cut before the patterns run on it
 MAX_HEADER_CHARS = 2_000
 MAX_ICS_CHARS = 1_000_000
 BLOCK_OPEN = re.compile(r"(?i)<(style|script|head)\b")
@@ -39,11 +39,11 @@ BLOCK_CLOSE = {tag: re.compile(rf"(?i)</{tag}\s*>") for tag in ("style", "script
 MAX_ATTACHMENTS = 3
 MAX_ATTACHMENT_BYTES = 20_000_000
 MAX_ATTACHMENT_NAME = 200
-MAX_UNZIPPED_BYTES = 30_000_000  # rozbalená část .docx/.xlsx; víc je chyba nebo zip bomba
+MAX_UNZIPPED_BYTES = 30_000_000  # unzipped part of .docx/.xlsx; more is an error or a zip bomb
 
 
 def parse_emlx(path: Path):
-    """.emlx = řádek s délkou, RFC 822 zpráva, plist s metadaty."""
+    """.emlx = length line, RFC 822 message, metadata plist."""
     data = path.read_bytes()
     nl = data.find(b"\n")
     try:
@@ -54,7 +54,7 @@ def parse_emlx(path: Path):
 
 
 def header(msg, name: str) -> str:
-    """Hlavička jako jeden řádek textu. Vadná hlavička nesmí shodit běh → ""."""
+    """Header as a single line of text. A broken header must not crash the run → ""."""
     try:
         raw = str(msg.get(name, ""))
     except Exception:
@@ -63,11 +63,11 @@ def header(msg, name: str) -> str:
         raw = str(make_header(decode_header(raw)))
     except Exception:
         pass
-    return re.sub(r"\s+", " ", printable(raw)).strip()[:MAX_HEADER_CHARS]  # zakódovaný konec řádku by rozbil zadání
+    return re.sub(r"\s+", " ", printable(raw)).strip()[:MAX_HEADER_CHARS]  # an encoded newline would break the prompt
 
 
 def safe(read, default):
-    """Výsledek `read()`; zprávu, kterou knihovna email neumí rozebrat, bereme jako bez té části."""
+    """Result of `read()`; a message the email library cannot parse is taken as lacking that part."""
     try:
         return read()
     except Exception:
@@ -75,27 +75,27 @@ def safe(read, default):
 
 
 def body_text(msg, limit: int) -> str:
-    """Text zprávy (text/plain, jinak očištěné HTML) bez citované historie, zkrácený."""
+    """Message text (text/plain, else cleaned HTML) without quoted history, shortened."""
     text = _part_text(msg, "plain")[:MAX_PART_CHARS]
-    if not text.strip():  # prázdná textová část vedle HTML, nebo jen HTML
+    if not text.strip():  # empty text part next to HTML, or HTML only
         text = _without_blocks(_part_text(msg, "html")[:MAX_PART_CHARS])
         text = re.sub(r"(?i)<br\s*/?>|</p>|</div>|</tr>", "\n", text)
         text = html.unescape(re.sub(r"<[^<>]*>", " ", text))
-    text = re.sub(r"(?m)^[ \t]*>.*\n?", "", printable(text))  # citované řádky
+    text = re.sub(r"(?m)^[ \t]*>.*\n?", "", printable(text))  # quoted lines
     text = re.sub(r"[ \t\u00a0\u200b\u200c]+", " ", text)
     text = re.sub(r"\n\s*\n+", "\n", text).strip()
     if not FORWARD.match(header(msg, "Subject")):
-        head = text[:limit + 2000]  # kde historie začíná až za limitem, je to jedno – a vzory tak mají strop
+        head = text[:limit + 2000]  # history starting past the limit does not matter – so the patterns get a cap
         cuts = [found.start() for found in (REPLY_MARKER.search(head), QUOTE_HEADER.search(head),
                                             ORIGINAL.search(head)) if found]
-        if cuts and text[:min(cuts)].strip():  # odpověď bez vlastního textu necháváme celou
+        if cuts and text[:min(cuts)].strip():  # a reply without text of its own is kept whole
             text = text[:min(cuts)]
     return shorten(text.strip(), limit)
 
 
 def _without_blocks(text: str) -> str:
-    """HTML bez <style>, <script> a <head> i s obsahem. Bez zpětného hledání: zpráva plná
-    neukončených značek by jinak zaměstnala procesor na minuty."""
+    """HTML without <style>, <script> and <head>, content included. No backtracking: a message full
+    of unclosed tags would otherwise keep the CPU busy for minutes."""
     out, pos, unclosed = [], 0, set()
     for opening in BLOCK_OPEN.finditer(text):
         tag = opening[1].lower()
@@ -111,8 +111,8 @@ def _without_blocks(text: str) -> str:
 
 
 def _part_text(msg, subtype: str) -> str:
-    """Obsah textové části zprávy; chybějící nebo neznámou znakovou sadu čteme jako UTF-8,
-    případně cp1250."""
+    """Content of a message text part; a missing or unknown charset is read as UTF-8,
+    or else as cp1250."""
     part = safe(lambda: msg.get_body(preferencelist=(subtype,)), None)
     if part is None:
         return ""
@@ -125,14 +125,14 @@ def _part_text(msg, subtype: str) -> str:
 
 
 def external_files(path: Path) -> list[Path]:
-    """Části zprávy uložené mimo .partial.emlx: …/Data/x/y/Attachments/<rowid>/<část>/<soubor>."""
+    """Message parts stored outside .partial.emlx: …/Data/x/y/Attachments/<rowid>/<part>/<file>."""
     folder = path.parent.parent / "Attachments" / path.name.split(".")[0]
     return sorted(f for f in folder.glob("*/*") if f.is_file()) if folder.is_dir() else []
 
 
-# ---- pozvánky ---------------------------------------------------------------
+# ---- invitations ------------------------------------------------------------
 
-# Pásma, jak je do pozvánek píše Outlook/Exchange (názvy z Windows) → IANA
+# Time zones as Outlook/Exchange writes them into invitations (Windows names) → IANA
 WINDOWS_ZONES = {
     "UTC": "UTC", "GMT Standard Time": "Europe/London", "Greenwich Standard Time": "Atlantic/Reykjavik",
     "W. Europe Standard Time": "Europe/Berlin", "Central Europe Standard Time": "Europe/Prague",
@@ -151,7 +151,7 @@ WINDOWS_ZONES = {
 
 
 def _zone(name: str | None):
-    """Pásmo z TZID pozvánky; None, když ho neznáme (čas se pak bere jako místní)."""
+    """Zone from the invitation's TZID; None if we do not know it (the time is then taken as local)."""
     name = (name or "").strip().strip('"')
     try:
         return zoneinfo.ZoneInfo(WINDOWS_ZONES.get(name, name)) if name else None
@@ -160,7 +160,7 @@ def _zone(name: str | None):
 
 
 def ics_uid(ics: str) -> str | None:
-    """UID události: pozvánka a její zrušení ho mají stejný (RFC 5546)."""
+    """Event UID: an invitation and its cancellation share it (RFC 5546)."""
     ics = re.sub(r"\r?\n[ \t]", "", ics[:MAX_ICS_CHARS])
     begin = ics.find("BEGIN:VEVENT")
     uid = re.search(r"(?m)^UID[^:\r\n]*:([^\r\n]{1,500})", ics[begin:]) if begin >= 0 else None
@@ -168,13 +168,13 @@ def ics_uid(ics: str) -> str | None:
 
 
 def parse_ics(ics: str) -> dict | None:
-    """Z pozvánky (iCalendar) vytáhne metodu, začátek v místním čase, počet účastníků a jestli
-    jde o opakovanou schůzku. Pozvánka s nesmyslným datem se nebere."""
-    ics = re.sub(r"\r?\n[ \t]", "", ics[:MAX_ICS_CHARS])  # rozbalit zalomené řádky
+    """Extracts from an invitation (iCalendar) the method, start in local time, attendee count and whether
+    it is a recurring meeting. An invitation with a nonsensical date is dropped."""
+    ics = re.sub(r"\r?\n[ \t]", "", ics[:MAX_ICS_CHARS])  # unfold wrapped lines
     begin = ics.find("BEGIN:VEVENT")
     end = ics.find("END:VEVENT", begin) if begin >= 0 else -1
     event = ics[begin:end] if end >= 0 else ""
-    # parametry (;TZID="(UTC+01:00) Prague";VALUE=…) mohou v uvozovkách obsahovat dvojtečku
+    # parameters (;TZID="(UTC+01:00) Prague";VALUE=…) may contain a colon inside quotes
     start = re.search(
         r'(?m)^DTSTART((?:;(?:"[^"\r\n]*"|[^:;"\r\n])*)*):(\d{4})(\d\d)(\d\d)(?:T(\d\d)(\d\d)\d\d(Z)?)?',
         event)
@@ -189,7 +189,7 @@ def parse_ics(ics: str) -> dict | None:
         else:
             t = dt.datetime(int(year), int(month), int(day), int(hour), int(minute))
             zone = dt.timezone.utc if utc else _zone(tzid)
-            if zone:  # neznámé pásmo: čas bereme jako místní
+            if zone:  # unknown zone: the time is taken as local
                 t = t.replace(tzinfo=zone).astimezone().replace(tzinfo=None)
             when = f"{t:%Y-%m-%d %H:%M}"
     except (ValueError, OverflowError):
@@ -201,7 +201,7 @@ def parse_ics(ics: str) -> dict | None:
 
 
 def invite_of(msg, path: Path) -> dict | None:
-    """Pozvánka na schůzku (text/calendar) ve zprávě, pokud tam je."""
+    """Meeting invitation (text/calendar) in the message, if there is one."""
     for part in safe(lambda: list(msg.walk()), []):
         if part.get_content_type() != "text/calendar":
             continue
@@ -210,17 +210,17 @@ def invite_of(msg, path: Path) -> dict | None:
             ics = ics.decode("utf-8", "replace") if isinstance(ics, bytes) else ics
         except Exception:
             ics = ""
-        if not ics.strip():  # u .partial.emlx leží obsah vedle jako soubor
+        if not ics.strip():  # for .partial.emlx the content lies next to it as a file
             ics = next((f.read_text("utf-8", "replace") for f in external_files(path)
                         if f.suffix.lower() == ".ics"), "")
         info = parse_ics(ics) or {"method": "REQUEST", "start": None, "attendees": 0, "recurring": False,
-                                  "uid": ics_uid(ics)}  # zrušení nemusí mít DTSTART, UID ale ano
+                                  "uid": ics_uid(ics)}  # a cancellation need not have DTSTART, but it has a UID
         info["method"] = str(part.get_param("method") or info["method"]).upper()
         return info
     return None
 
 
-# ---- přílohy ----------------------------------------------------------------
+# ---- attachments ------------------------------------------------------------
 
 PDF_JXA = ('ObjC.import("PDFKit"); function run(argv) { const d = $.PDFDocument.alloc.initWithURL('
            '$.NSURL.fileURLWithPath(argv[0])); return d.isNil() ? "" : (ObjC.unwrap(d.string) || "") }')
@@ -232,11 +232,11 @@ def _pdf(path: Path) -> str:
 
 
 def _unzip(path: Path, member: str) -> str:
-    """Jedna část kancelářského dokumentu; "" když chybí nebo je po rozbalení podezřele velká."""
+    """One part of an office document; "" if it is missing or suspiciously large once unzipped."""
     with zipfile.ZipFile(path) as book:
         if member not in book.namelist() or book.getinfo(member).file_size > MAX_UNZIPPED_BYTES:
             return ""
-        with book.open(member) as part:  # hlavička zipu může lhát, proto i limit při čtení
+        with book.open(member) as part:  # the zip header may lie, hence a limit on reading too
             return part.read(MAX_UNZIPPED_BYTES).decode("utf-8", "replace")
 
 
@@ -251,8 +251,8 @@ def _xlsx(path: Path) -> str:
 
 
 def _textutil(path: Path) -> str:
-    """Word/RTF/ODT přes textutil. Formát určuje přípona, ne obsah (HTML přejmenované na .doc by
-    šlo přes WebKit), a nic se nenačítá ze sítě."""
+    """Word/RTF/ODT via textutil. The extension decides the format, not the content (HTML renamed to .doc
+    would go through WebKit), and nothing is loaded from the network."""
     return subprocess.run(["/usr/bin/textutil", "-convert", "txt", "-stdout", "-noload", "-format",
                            path.suffix.lower().lstrip("."), str(path)],
                           capture_output=True, text=True, timeout=30).stdout
@@ -262,22 +262,22 @@ def _plain(path: Path) -> str:
     return path.read_text("utf-8", "replace")
 
 
-# přípona → čím se čte: jen to, co má macOS v základu (PDFKit, textutil), a standardní knihovna
+# extension → reader: only what macOS ships with (PDFKit, textutil) and the standard library
 READERS = {".pdf": _pdf, ".docx": _docx, ".xlsx": _xlsx, ".doc": _textutil, ".rtf": _textutil,
            ".odt": _textutil, ".txt": _plain, ".md": _plain, ".csv": _plain}
 
 
 def file_text(path: Path) -> str:
-    """Text souboru; co přečíst nejde, vrací ""."""
+    """Text of a file; returns "" for what cannot be read."""
     try:
         return READERS.get(path.suffix.lower(), _plain)(path)
-    except Exception:  # poškozený, šifrovaný nebo podvržený soubor
+    except Exception:  # corrupt, encrypted or forged file
         return ""
 
 
 def attachment_texts(path: Path, limit: int) -> list[tuple[str, str]]:
-    """(název, začátek textu) nejvýše tří čitelných příloh zprávy. Počítají se pokusy, ne úspěchy:
-    zpráva s tisíci prázdných PDF jinak spustí tisíce čteček."""
+    """(name, start of text) of at most three readable attachments of a message. Attempts count, not
+    successes: a message with thousands of empty PDFs would otherwise launch thousands of readers."""
     msg, external, out, tried = parse_emlx(path), external_files(path), [], 0
     with tempfile.TemporaryDirectory() as tmp:
         for part in safe(lambda: list(msg.walk()), []):
@@ -291,14 +291,14 @@ def attachment_texts(path: Path, limit: int) -> list[tuple[str, str]]:
             file = None
             raw = safe(lambda: part.get_payload(), None)
             if isinstance(raw, str) and len(raw) * 3 // 4 > MAX_ATTACHMENT_BYTES:
-                continue  # velikost se pozná už ze zakódovaného textu: nic se nedekóduje ani nezapisuje
+                continue  # the size shows already in the encoded text: nothing is decoded or written
             data = safe(lambda: part.get_payload(decode=True), None)
             if data:
                 if len(data) > MAX_ATTACHMENT_BYTES:
                     continue
                 file = Path(tmp) / f"{tried}{ext}"
                 file.write_bytes(data)
-            else:  # příloha leží vedle zprávy; názvy se mohou lišit normalizací, proto i podle přípony
+            else:  # attachment lies next to the message; names may differ in normalization, hence by extension too
                 file = next((f for f in external if unicodedata.normalize("NFC", f.name) == name),
                             next((f for f in external if f.suffix.lower() == ext), None))
                 if file:

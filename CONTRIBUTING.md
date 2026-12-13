@@ -75,8 +75,7 @@ The module map is in `mailroom/__init__.py` and in [docs/how-it-works.md](docs/h
   feature, and add a case to `tests/test_security.py`. What is and is not protected is in
   [`SECURITY.md`](SECURITY.md).
 - **Tests** are named `tests/test_<area>.py`, and a test name is a sentence saying what must hold.
-- Comments and CLI messages are currently in Czech; translating them is an open task. Write new
-  comments in English.
+- Comments are in English. CLI messages are still in Czech; translating them is an open task.
 
 ## Changing prompts
 

@@ -1,4 +1,4 @@
-"""Citát, kterým model úkol dokládá, a úryvek e-mailu pro detail v UI."""
+"""The quote the model backs a task with, and the e-mail excerpt for the detail in the UI."""
 import unittest
 
 from helpers import StoreCase, action, mail
@@ -52,7 +52,7 @@ class ManyAtOnce(StoreCase):
     def test_done_and_undo_for_a_whole_thread(self):
         self.save([mail(1), mail(2, minutes=1, subject="Re: Deploy")],
                   action_items=[action(1, "Deploy"), action(2, "Tag the release")])
-        ui.set_status(self.cfg, 2, "done")                       # už hotový: jeho undo se nepřepíše
+        ui.set_status(self.cfg, 2, "done")                       # already done: its undo is not overwritten
         cli._command(self.cfg, "done", ["1", "2"])
         self.assertEqual(self.items("status"), [("done",), ("done",)])
         cli._command(self.cfg, "undo", ["1", "2"])

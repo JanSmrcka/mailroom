@@ -1,4 +1,4 @@
-"""Týdenní přehled do poznámek: co se zavřelo, co visí nejdéle, na koho se čeká a jak třídil model."""
+"""Weekly review into notes: what closed, what has been open longest, who is awaited, how the model sorted."""
 
 from __future__ import annotations
 
@@ -15,8 +15,8 @@ CLOSED_BY = {"user": "you", "reply": "your reply", "unflag": "flag removed", "ex
 
 
 def weekly(db: sqlite3.Connection, cfg: dict, now: dt.datetime) -> Path | None:
-    """Jednou týdně zapíše přehled: při prvním běhu od nastaveného dne a hodiny do konce týdne
-    (Mac, který v pátek spal, to dožene o víkendu). Když poznámka nejde zapsat, zkusí to příště."""
+    """Writes the review once a week: on the first run from the set day and hour until week's end
+    (a Mac asleep on Friday catches up at the weekend). If the note can't be written, retries next time."""
     when = cfg.get("review")
     week = f"{now.isocalendar()[0]}-W{now.isocalendar()[1]:02d}"
     if not when or (now.isoweekday(), now.hour) < (when["weekday"], when["hour"]) or get_meta(db, "last_review") == week:
@@ -32,7 +32,7 @@ def weekly(db: sqlite3.Connection, cfg: dict, now: dt.datetime) -> Path | None:
 
 
 def write(db: sqlite3.Connection, cfg: dict, now: dt.datetime) -> Path:
-    """Přehled za posledních 7 dní jako poznámka '<rok>-W<týden> Mail review.md'."""
+    """Review of the last 7 days as note '<year>-W<week> Mail review.md'."""
     week = f"{now.isocalendar()[0]}-W{now.isocalendar()[1]:02d}"
     since = (now - dt.timedelta(days=7)).isoformat()
 

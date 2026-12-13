@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Spouštěč. Aplikace žije v balíčku mailroom/ (přehled modulů v mailroom/__init__.py,
-příkazy v mailroom/cli.py). Na tento soubor míří launchd agent i Raycast."""
+"""Launcher. The app lives in the mailroom/ package (module overview in mailroom/__init__.py,
+commands in mailroom/cli.py). Both the launchd agent and Raycast point at this file."""
 
 import sys
 from pathlib import Path

@@ -1,4 +1,4 @@
-"""Vstup modelu."""
+"""Model input."""
 import unittest
 
 from helpers import NOW, mail
@@ -40,12 +40,12 @@ class Prompts(unittest.TestCase):
         messages = [{"from": f"P{n}", "sent": n == 2, "subject": "S", "received": NOW, "body": "x" * 900}
                     for n in range(4)]
         text = prompts.thread_prompt(messages, 1700)
-        self.assertEqual(text.count("| (text omitted)"), 2)             # hlavičky zůstávají, čísla sedí
+        self.assertEqual(text.count("| (text omitted)"), 2)             # headers stay, numbers match
         self.assertEqual([line[:13] for line in text.splitlines() if line.startswith("###")],
                          ["### MESSAGE 1", "### MESSAGE 2", "### MESSAGE 3", "### MESSAGE 4"])
         self.assertIn("Written by: the reader", text)
         self.assertIn("Written by: P3", text)
-        whole = prompts.thread_prompt(messages * 3, 9300)                # 12 zpráv: krátí se těla, žádná nevypadne
+        whole = prompts.thread_prompt(messages * 3, 9300)                # 12 messages: bodies get cut, none drops out
         self.assertNotIn("omitted", whole)
         self.assertLessEqual(len(whole), 9300)
         self.assertNotIn("omitted", prompts.thread_prompt(messages, 100000))

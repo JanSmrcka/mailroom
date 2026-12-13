@@ -46,7 +46,7 @@ export default function Command() {
   const problems = problemsOf(data?.health, error);
   const lastRun = data?.health.last_run ?? null;
   const lateNote = badge.late ? ` · ${badge.late} late repl${badge.late > 1 ? "ies" : "y"}` : "";
-  // nejbližší schůzka (do 3 hodin, ještě nezačala), ke které s účastníky něco visí
+  // the nearest meeting (within 3 hours, not started yet) with something pending with its attendees
   const meeting = nextMeeting(data?.meetings);
   const digest = digestLine(data);
 
@@ -160,7 +160,7 @@ export default function Command() {
           />
         </MenuBarExtra.Section>
       )}
-      {/* bez úkolů (nebo bez dat) stojí místo nich jeden neaktivní řádek */}
+      {/* with no tasks (or no data), one inactive row stands in their place */}
       <MenuBarExtra.Section title={todo.length ? badge.heading : undefined}>
         {!todo.length && <MenuBarExtra.Item title={badge.heading} />}
         {todo.map(actionMenu)}

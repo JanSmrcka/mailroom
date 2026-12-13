@@ -1,5 +1,5 @@
-"""Společné pomůcky testů: ukázkové zprávy, odpovědi modelu, soubory jako v Apple Mailu
-a test s prázdnou databází. Testy běží bez Mailu, bez modelu a bez agenta."""
+"""Shared test helpers: sample messages, model answers, files as in Apple Mail
+and a test with an empty database. Tests run without Mail, without the model and without the agent."""
 import contextlib
 import datetime as dt
 import io
@@ -42,10 +42,10 @@ END:VCALENDAR
 """
 
 
-# ---- zprávy a odpovědi modelu ------------------------------------------------
+# ---- messages and model answers ----------------------------------------------
 
 def mail(id, conversation=1, sent=False, minutes=0, **extra):
-    """Zpráva tak, jak ji vrací mailbox.fetch_messages."""
+    """A message as mailbox.fetch_messages returns it."""
     m = {"id": id, "conversation": conversation, "sent": sent, "bulk": False, "flagged": False,
          "received": NOW + dt.timedelta(minutes=minutes), "sender": "Alice", "address": "alice@x",
          "subject": "Re: Deploy", "link": f"message://%3C{id}%40x%3E", "body": "Can you deploy?",
@@ -60,14 +60,14 @@ def mail(id, conversation=1, sent=False, minutes=0, **extra):
 
 
 def invitation(id, start="2026-12-10 09:30", attendees=3, method="REQUEST", uid=None, **extra):
-    """Zpráva s pozvánkou na schůzku."""
+    """A message with a meeting invitation."""
     extra.setdefault("subject", "Planning")
     return mail(id, conversation=id, invite={"method": method, "start": start, "attendees": attendees, "uid": uid},
                 **extra)
 
 
 def summary(**lists):
-    """Odpověď modelu při třídění."""
+    """The model's answer in triage."""
     return {"action_items": [], "important": [], "fyi": [], "dates": [], "threads": [], "waiting_for": [], "promises": [], **lists}
 
 
@@ -75,10 +75,10 @@ def action(email=1, task="Deploy", **extra):
     return {"email": email, "task": task, "due": "", "priority": "normal", **extra}
 
 
-# ---- soubory -----------------------------------------------------------------
+# ---- files -------------------------------------------------------------------
 
 def pdf(text: str) -> bytes:
-    """Nejmenší platné PDF s jedním řádkem textu."""
+    """The smallest valid PDF with one line of text."""
     stream = f"BT /F1 18 Tf 40 100 Td ({text}) Tj ET".encode()
     objects = [b"<< /Type /Catalog /Pages 2 0 R >>", b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Contents 4 0 R "
@@ -96,7 +96,7 @@ def pdf(text: str) -> bytes:
 
 
 def office(member: str, xml: str) -> bytes:
-    """Dokument Wordu/Excelu = zip s jedním XML."""
+    """A Word/Excel document = a zip with one XML."""
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as z:
         z.writestr(member, xml)
@@ -104,7 +104,7 @@ def office(member: str, xml: str) -> bytes:
 
 
 def write_emlx(folder: Path, rowid: int, msg: EmailMessage, partial: bool = False) -> Path:
-    """Zpráva na disku tak, jak ji ukládá Apple Mail."""
+    """A message on disk as Apple Mail stores it."""
     path = folder / "Data" / "0" / "3" / "Messages" / f"{rowid}{'.partial' if partial else ''}.emlx"
     path.parent.mkdir(parents=True, exist_ok=True)
     raw = msg.as_bytes()
@@ -112,17 +112,17 @@ def write_emlx(folder: Path, rowid: int, msg: EmailMessage, partial: bool = Fals
     return path
 
 
-# ---- test s databází ---------------------------------------------------------
+# ---- test with a database ----------------------------------------------------
 
 class StoreCase(unittest.TestCase):
-    """Prázdná databáze v dočasné složce; notifikace a volání modelu se jen zaznamenávají."""
+    """Empty database in a temp folder; notifications and model calls are only recorded."""
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         self.patch(config, "CONFIG_DIR", self.root)
-        # skutečnou schránku testy nečtou nikdy: co z mailbox nepodstrčí, spadne tady
+        # tests never read the real mailbox: whatever mailbox does not stub out fails here
         self.patch(sources, "get", lambda cfg: self.fail("test reached the real mail source"))
         self.cfg = {**config.DEFAULT_CONFIG, "output_dir": str(self.root / "notes"), "model": "test",
                     "notify": "actions"}
@@ -134,13 +134,13 @@ class StoreCase(unittest.TestCase):
                    lambda cfg, system, user, schema=None: self.prompts.append((system, user)) or " model text ")
 
     def patch(self, target, name, value):
-        """Nahradí atribut modulu do konce testu."""
+        """Replaces a module attribute until the end of the test."""
         patcher = mock.patch.object(target, name, value)
         patcher.start()
         self.addCleanup(patcher.stop)
 
     def save(self, batch, now=NOW, **lists):
-        """Uloží běh s danou odpovědí modelu a přegeneruje poznámky; vrací ID nových položek."""
+        """Saves a run with the given model answer and regenerates notes; returns IDs of new items."""
         rules.apply_rules(self.db, batch)
         days, created = save_run(self.db, self.cfg, summary(**lists), batch, now, now)
         for day in days:
@@ -155,15 +155,15 @@ class StoreCase(unittest.TestCase):
 
 
 class PipelineCase(StoreCase):
-    """Celý běh nad smyšlenou schránkou. `self.inbox` = zprávy v Mailu (viz mail()); model
-    odpovídá podle předmětu: `self.tasks[předmět] = úkol`, `self.asks[předmět] = (koho, co)`."""
+    """A whole run over a made-up mailbox. `self.inbox` = messages in Mail (see mail()); the model
+    answers by subject: `self.tasks[subject] = task`, `self.asks[subject] = (whom, what)`."""
 
     def setUp(self):
         super().setUp()
         self.inbox, self.tasks, self.asks, self.undownloaded = [], {}, {}, set()
-        self.answered = True   # co model řekne na „odpověděl ten člověk na otázku?“
+        self.answered = True   # what the model says to "did that person answer the question?"
         self.cfg.update(model_gap_minutes=0, digest_hour=None)
-        # smyšlená schránka jako zdroj pošty: běh jde celou cestou přes mailbox (i vypnuté účty)
+        # made-up mailbox as the mail source: the run goes the whole way through mailbox (incl. disabled accounts)
         self.source = types.SimpleNamespace(
             NAME="test",
             fetch_messages=self._fetch,
@@ -183,7 +183,7 @@ class PipelineCase(StoreCase):
     def _fetch(self, cfg, since, sent=False, flagged=False, missing=None):
         found = [dict(m) for m in self.inbox
                  if m["sent"] == sent and m["received"] >= since and (m["flagged"] or not flagged)]
-        if missing is not None:  # index je zná, soubor ještě není stažený
+        if missing is not None:  # the index knows them, the file is not downloaded yet
             missing += [m["id"] for m in found if m["id"] in self.undownloaded]
         return sorted((m for m in found if m["id"] not in self.undownloaded), key=lambda m: m["received"],
                       reverse=True)
@@ -205,7 +205,7 @@ class PipelineCase(StoreCase):
         return json.dumps(answer)
 
     def run_at(self, now=NOW, hours=None):
-        """Běh agenta v daný čas, stejnou cestou jako pipeline.run."""
+        """An agent run at the given time, the same way as pipeline.run."""
         with contextlib.redirect_stdout(io.StringIO()) as self.out:
             if not hours and store.get_meta(self.db, "mail_state") == mailbox.signature(self.cfg):
                 pipeline.tick(self.db, self.cfg, now)
@@ -213,7 +213,7 @@ class PipelineCase(StoreCase):
                 pipeline._run(self.db, self.cfg, now, hours, False)
 
     def summarised(self) -> list[str]:
-        """Předměty e-mailů, které model dostal při posledním volání."""
+        """Subjects of the e-mails the model got in the last call."""
         return re.findall(r"(?m)^Subject: (.*)$", self.prompts[-1][1])
 
     def waiting(self, columns="recipient, status"):

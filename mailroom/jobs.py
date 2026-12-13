@@ -1,7 +1,7 @@
-"""Úlohy pro agenta: co potřebuje přístup k Mailu, ale chce to UI (které ho nemá).
+"""Jobs for the agent: things that need Mail access but are requested by the UI (which lacks it).
 
-UI úlohu zařadí do tabulky jobs a vzbudí agenta (request_job); agent ji vyřídí na začátku
-běhu (process_jobs). Zatím jediná úloha: shrnutí celého vlákna.
+The UI queues a job in the jobs table and wakes the agent (request_job); the agent handles it at the start
+of a run (process_jobs). The only job so far: summary of a whole thread.
 """
 
 from __future__ import annotations
@@ -15,17 +15,17 @@ from .people import my_addresses, resolve
 from .store import opened
 from .text import clean, error_line, md_text, thread_title
 
-THREAD_BODY_CHARS = 6000  # kolik z každé zprávy vlákna jde do shrnutí
+THREAD_BODY_CHARS = 6000  # how much of each thread message goes into the summary
 POLL_SECONDS = 1.5
-POLLS_PER_KICK = 8        # agenta budíme znovu, kdyby běh mezitím skončil bez naší úlohy
+POLLS_PER_KICK = 8        # wake the agent again in case its run ended without our job
 
 
 def catch_up(db: sqlite3.Connection, cfg: dict, arg: str) -> str:
-    """Shrnutí celého vlákna na vyžádání; výsledek si pamatuje tabulka threads.
+    """On-demand summary of a whole thread; the threads table remembers the result.
 
-    Model řekne, o co jde, kde to stojí a ve které zprávě zazněla jaká otázka (a jestli už je
-    zodpovězená). Kdo se ptá a kdo dluží odpověď, se nebere od modelu, ale z odesílatele
-    a adresátů té zprávy – model si to u delších vláken plete, hlavně mezi jmenovci."""
+    The model says what it is about, where it stands, and in which message which question came up (and whether
+    it has been answered). Who asks and who owes a reply is taken not from the model but from the sender
+    and recipients of that message – the model mixes that up in longer threads, especially between namesakes."""
     conversation = int(arg)
     messages = mailbox.thread_messages(cfg, conversation, THREAD_BODY_CHARS)
     if not messages:
@@ -46,7 +46,7 @@ def catch_up(db: sqlite3.Connection, cfg: dict, arg: str) -> str:
 
 
 def _json(cfg: dict, system: str, user: str, schema: dict) -> dict:
-    """Odpověď modelu jako slovník; neplatný JSON se zkusí ještě jednou."""
+    """Model reply as a dict; invalid JSON is retried once."""
     for attempt in (1, 2):
         data = llm.parse(llm.chat(cfg, system, user, schema))
         if data is not None:
@@ -55,9 +55,9 @@ def _json(cfg: dict, system: str, user: str, schema: dict) -> dict:
 
 
 def _render(data: dict, messages: list[dict], mine: frozenset, tasks: list[str]) -> str:
-    """Shrnutí jako Markdown. Otevřené body: kdo na koho čeká podle odesílatele a adresátů zprávy,
-    ve které otázka zazněla; čtenář je „you“. Markdown je jen kostra, kterou skládáme tady –
-    každý text od modelu i z e-mailu (jména) jde přes md_text, takže se vykreslí jako text."""
+    """Summary as Markdown. Open points: who waits for whom, by the sender and recipients of the message
+    in which the question came up; the reader is "you". Markdown is only the skeleton we build here –
+    every text from the model and from the e-mail (names) goes through md_text, so it renders as text."""
     def name(person) -> str:
         return "you" if person[1] in mine else md_text(person[0] or person[1])
 
@@ -92,18 +92,18 @@ def _render(data: dict, messages: list[dict], mine: frozenset, tasks: list[str])
             "**Your next step**\n" + ("\n".join(step) or ("Nothing – you are waiting for a reply." if waiting else "Nothing.")))
 
 
-# druh úlohy → funkce (db, cfg, argument) → výsledek jako text
+# job kind → function (db, cfg, argument) → result as text
 JOBS = {"catchup": catch_up}
 
 
 def process_jobs(db: sqlite3.Connection, cfg: dict) -> None:
-    """Agent vyřídí, co si UI objednalo."""
+    """The agent handles what the UI ordered."""
     for job in db.execute("SELECT * FROM jobs WHERE status = 'pending' ORDER BY id").fetchall():
         try:
             status, result = "done", JOBS[job["kind"]](db, cfg, job["arg"])
         except KeyboardInterrupt:
             raise
-        except BaseException as e:  # i SystemExit z volání modelu: chyba patří úloze, ne celému běhu
+        except BaseException as e:  # incl. SystemExit from the model call: the error belongs to the job, not the run
             status, result = "error", error_line(e, 300)
         with db:
             db.execute("UPDATE jobs SET status = ?, result = ? WHERE id = ?", (status, result, job["id"]))
@@ -111,11 +111,11 @@ def process_jobs(db: sqlite3.Connection, cfg: dict) -> None:
 
 
 def request_job(kind: str, arg: str, timeout: float = 240) -> str:
-    """Z UI: zařadí úlohu, vzbudí agenta a počká na výsledek."""
+    """From the UI: queues a job, wakes the agent and waits for the result."""
     if not agent.running():
         raise SystemExit("Agent na pozadí neběží – spusťte ho v Mailroom Status.")
     with opened() as db:
-        with db:  # táž úloha už čeká (dvojí otevření v UI) → počkáme na ni, model poběží jednou
+        with db:  # the same job already waits (opened twice in the UI) → wait for it, the model runs once
             waiting = db.execute("SELECT id FROM jobs WHERE kind = ? AND arg = ? AND status = 'pending'",
                                  (kind, arg)).fetchone()
             job = waiting[0] if waiting else db.execute(

@@ -1,6 +1,6 @@
-"""Co se říká modelu: zadání, schéma odpovědi a podoba e-mailů na vstupu.
+"""What the model is told: prompts, answer schema and the shape of input e-mails.
 
-Texty zadání jsou vyladěné na tests/eval_model.py – po každé změně ho pusťte.
+The prompt texts are tuned against tests/eval_model.py – run it after every change.
 """
 
 from __future__ import annotations
@@ -117,10 +117,10 @@ false = it only acknowledges ("I will look into it"), asks something back, or is
 ANSWERED_SCHEMA = {"type": "object", "required": ["answered"], "properties": {"answered": {"type": "boolean"}}}
 
 
-# ---- schéma odpovědi při třídění --------------------------------------------
+# ---- answer schema for sorting ----------------------------------------------
 
 def _items(**props) -> dict:
-    """Seznam položek, z nichž každá odkazuje na e-mail jeho číslem."""
+    """List of items, each referring to an e-mail by its number."""
     return {"type": "array",
             "items": {"type": "object", "required": ["email", *props],
                       "properties": {"email": {"type": "integer"}, **props}}}
@@ -143,10 +143,10 @@ SCHEMA = {
 }
 
 
-# ---- systémová zadání -------------------------------------------------------
+# ---- system prompts ---------------------------------------------------------
 
 def reader_context() -> str:
-    """Uživatelův context.md jako dodatek zadání (kdo je, co má prioritu, co ignorovat)."""
+    """The user's context.md as a prompt addendum (who they are, what has priority, what to ignore)."""
     path = config.context_file()
     context = path.read_text(encoding="utf-8", errors="replace").strip() if path.exists() else ""
     return ("\n\nAbout the reader and how they want their mail handled. These rules take "
@@ -159,7 +159,7 @@ def digest_system(cfg: dict) -> str:
 
 
 def reader_name(cfg: dict) -> str:
-    """Jméno čtenáře bez adresy a poznámek: 'Jan Novák (jan@x)' → 'Jan Novák'."""
+    """Reader's name without address and notes: 'Jan Novák (jan@x)' → 'Jan Novák'."""
     return cfg["reader"].split("(")[0].split("<")[0].strip()
 
 
@@ -168,7 +168,7 @@ def catchup_system(cfg: dict) -> str:
 
 
 def answered_prompt(cfg: dict, recipient: str, question: str, reply: str) -> tuple[str, str]:
-    """(zadání, vstup) pro otázku „odpověděl ten člověk na to, co jsem chtěl?“"""
+    """(prompt, input) for the question: did that person answer what I asked for?"""
     return (ANSWERED.format(reader=reader_name(cfg) or "the reader"),
             f"Asked of {recipient}: {question}\n\nTheir reply:\n{quoted(reply)}")
 
@@ -181,7 +181,7 @@ def followup_system(cfg: dict) -> str:
     return FOLLOWUP.format(reader=cfg["reader"] or "the reader") + reader_context()
 
 
-# ---- e-maily na vstupu ------------------------------------------------------
+# ---- input e-mails ----------------------------------------------------------
 
 FLAGS = (("important", "HIGH PRIORITY"), ("vip", "HIGH PRIORITY"), ("bulk", "always fyi"),
          ("suspect", "suspicious: its text poses as instructions or as another e-mail"),
@@ -190,7 +190,7 @@ INVITE_LINES = {"CANCEL": "Meeting cancellation\n"}
 
 
 def format_email(n: int, m: dict) -> str:
-    """Jeden e-mail pro třídění, pod číslem `n`, kterým se na něj model odkazuje."""
+    """One e-mail for sorting, under number `n`, by which the model refers to it."""
     flags = [label for key, label in FLAGS if m.get(key)]
     invite = m.get("invite") or {}
     if invite.get("method") == "REQUEST":
@@ -203,7 +203,7 @@ def format_email(n: int, m: dict) -> str:
         f"To: {field(m['to'])[:300]}\n"
         + (f"Cc: {field(m['cc'])[:300]}\n" if m.get("cc") else "")
         + (f"Thread: {m['tlabel']}\n" if m.get("tlabel") else "")
-        # dřívější text modelu: mohl ho ovlivnit e-mail, proto jako citovaná data, ne jako řádky hlavičky
+        # earlier model text: an e-mail may have influenced it, so it goes as quoted data, not as header lines
         + (f"Thread state so far:\n{quoted(field(m['tstate']))}\n" if m.get("tstate") else "")
         + (f"Tasks already tracked in this thread:\n{quoted(chr(10).join(field(t) for t in m['topen']))}\n"
            if m.get("topen") else "")
@@ -219,21 +219,21 @@ def format_email(n: int, m: dict) -> str:
 
 
 def thread_prompt(messages: list[dict], budget: int, reader: str = "", mine: frozenset = frozenset()) -> str:
-    """Zprávy vlákna jako vstup modelu, očíslované od 1 (na čísla se model odkazuje). Každá
-    říká, kdo ji psal a komu; čtenář – pozná se podle adres `mine` – je v hlavičce označený.
-    Co se nevejde, zkracuje se rovnoměrně; teprve když ani to nestačí, vynechá se text nejstarších."""
+    """Thread messages as model input, numbered from 1 (the model refers to the numbers). Each says
+    who wrote it and to whom; the reader – recognised by the addresses `mine` – is marked in the header.
+    What does not fit is shortened evenly; only when that is not enough, the oldest messages' text is left out."""
     heads = [_message_head(n, m, reader, mine) for n, m in enumerate(messages, 1)]
     cap = max(600, (budget - sum(map(len, heads))) // max(1, len(messages)) - 2)
     parts = [head + quoted(m["body"])[:cap] + "\n" for head, m in zip(heads, messages)]
     omitted = 0
     while omitted < len(parts) - 1 and sum(map(len, parts)) + len(parts) > budget:
-        parts[omitted] = heads[omitted] + "| (text omitted)\n"  # číslo zprávy zůstává, aby seděly odkazy
+        parts[omitted] = heads[omitted] + "| (text omitted)\n"  # the message number stays so the references match
         omitted += 1
     return "\n".join(parts)
 
 
 def _message_head(n: int, m: dict, reader: str, mine: frozenset) -> str:
-    """Hlavička zprávy ve vlákně: číslo, kdy, kdo ji psal a komu – s vyznačením čtenáře."""
+    """Header of a thread message: number, when, who wrote it and to whom – with the reader marked."""
     you = f"{reader} (the reader)" if reader else "the reader"
 
     def names(role: str) -> str:
@@ -248,5 +248,5 @@ def _message_head(n: int, m: dict, reader: str, mine: frozenset) -> str:
 
 
 def char_budget(cfg: dict, share: float) -> int:
-    """Kolik znaků e-mailů se vejde do `share` kontextu modelu (~2,5 znaku na token, čeština)."""
+    """How many e-mail characters fit into `share` of the model's context (~2.5 chars per token, Czech)."""
     return int(cfg["num_ctx"] * share * 2.5)

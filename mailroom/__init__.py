@@ -1,38 +1,38 @@
-"""Shrnutí pošty z Apple Mail lokálním modelem (Ollama) → SQLite → Obsidian.
+"""Mail summaries from Apple Mail with a local model (Ollama) → SQLite → Obsidian.
 
-Bez závislostí, Python 3.9+. Text pošty jde po síti jen modelu na `ollama_url` (viz SECURITY.md). Zdroj pravdy je ~/.config/mailroom/mail.db;
-poznámky v Obsidianu i stav pro Raycast se z ní generují.
+No dependencies, Python 3.9+. Mail text goes over the network only to the model at `ollama_url` (see SECURITY.md).
+The source of truth is ~/.config/mailroom/mail.db; Obsidian notes and the Raycast state are generated from it.
 
-Kudy teče běh (pipeline.run):
+How a run flows (pipeline.run):
 
-    intake            které zprávy jsou nové (podle Message-ID) a mají jít modelu
-    mailbox, emlx     čtení Mailu (index + .emlx soubory, přílohy, pozvánky)
-    folders           které složky se čtou
-    rules             pravidla jedním klikem označí zprávy (ztlumené vlákno, odesílatel)
-    prompts, llm      co se říká modelu a jak se s ním mluví
-    summarize         roztřídění e-mailů modelem po dávkách, kontrola jeho odpovědi
-    ingest            uložení výsledku do databáze (úkoly, poznámky, čekání, pozvánky)
-    tracking          co se děje samo: značka po odpovědi, sundaná vlaječka, proběhlá schůzka
-    waiting           čekání na odpověď: model posoudí, jestli ten člověk opravdu odpověděl
-    notes             poznámky v Obsidianu z databáze a zaškrtnutí zpět
-    notifications     upozornění a ranní souhrn
-    meetings          schůzky z Kalendáře a co visí s účastníky
-    store             schéma, migrace, úklid a záloha databáze
+    intake            which messages are new (by Message-ID) and should go to the model
+    mailbox, emlx     reading Mail (index + .emlx files, attachments, invitations)
+    folders           which folders are read
+    rules             one-click rules that tag messages (muted thread, sender)
+    prompts, llm      what is said to the model and how to talk to it
+    summarize         the model sorts e-mails in batches; its reply is checked
+    ingest            saving the result to the database (tasks, notes, waiting, invitations)
+    tracking          what happens on its own: mark after a reply, removed flag, past meeting
+    waiting           waiting for a reply: the model judges whether that person really replied
+    notes             Obsidian notes from the database, and ticks read back
+    notifications     notifications and the morning digest
+    meetings          meetings from Calendar and what is pending with attendees
+    store             schema, migrations, cleanup and backup of the database
 
-Kolem toho:
+Around it:
 
-    cli               příkazová řádka (vstup: mailroom.py)
-    ui                stav a příkazy pro Raycast
-    drafts, jobs      koncepty odpovědí, shrnutí vlákna na vyžádání (fronta úloh pro agenta)
-    directory         pohled po lidech: co mám s kým
-    feedback          zpětná vazba z kliknutí: přesnost úkolů, vzorky pro měření, návrhy pravidel
-    review            týdenní přehled do poznámek
-    agent, services   launchd agent, ovládání Ollamy, zdraví provozu
-    config, text      konfigurace a cesty, práce s textem
-    people            lidé (člověk = adresa), jména a oslovení
+    cli               command line (entry: mailroom.py)
+    ui                state and commands for Raycast
+    drafts, jobs      reply drafts, on-demand thread summary (job queue for the agent)
+    directory         view by people: what I have with whom
+    feedback          feedback from clicks: task precision, samples for measuring, rule suggestions
+    review            weekly review into notes
+    agent, services   launchd agent, Ollama control, operational health
+    config, text      configuration and paths, text handling
+    people            people (person = address), names and salutations
 
-Agent běží každou minutu: dokud se v Mailu nic nezmění, dělá jen to, co řídí čas (pipeline.tick).
+The agent runs every minute: as long as nothing changes in Mail, it only does the time-driven work (pipeline.tick).
 
-Zprávy se mezi moduly předávají jako slovníky (klíče viz mailbox.fetch_messages). Chyba určená
-uživateli je SystemExit s českou zprávou; cli ji uloží a ukáže v UI.
+Messages are passed between modules as dicts (keys: see mailbox.fetch_messages). An error meant for
+the user is a SystemExit with a Czech message; cli stores it and shows it in the UI.
 """

@@ -1,8 +1,8 @@
-"""Rozhovor s lokálním modelem přes Ollamu.
+"""Talking to the local model via Ollama.
 
-Jediné místo, odkud jde text pošty po síti. Spojení jde vždy přímo na `ollama_url`: systémová
-ani v prostředí nastavená HTTP proxy se nepoužívá (jinak by text e-mailů prošel přes ni)
-a přesměrování jinam se nenásleduje.
+The only place mail text leaves over the network. The connection always goes straight to `ollama_url`:
+neither the system nor an environment HTTP proxy is used (otherwise e-mail text would pass through it),
+and redirects elsewhere are not followed.
 """
 
 from __future__ import annotations
@@ -15,22 +15,22 @@ from urllib.parse import urlparse
 
 from .text import printable, scrub
 
-# Modely (MLX varianty), které vynucený JSON neumějí – schéma jim jde do promptu
+# Models (MLX variants) that can't do forced JSON – the schema goes into their prompt
 _schema_in_prompt: set[str] = set()
 
 
 class Unavailable(SystemExit):
-    """Model teď není k dispozici (Ollama neběží, model chybí). Není to chyba pošty."""
+    """Model is unavailable right now (Ollama not running, model missing). Not a mail error."""
 
 
 class Failed(SystemExit):
-    """Model běží, ale s touhle dávkou si neporadil (useknutá nebo nesmyslná odpověď). Počítá se
-    jako selhání dávky – jinak by jeden e-mail, na kterém se model zacyklí, zastavil vše. Timeout
-    a chyba serveru jsou naopak Unavailable: bývá to Ollama (nedostatek paměti, spadlý runner),
-    ne pošta, a dávka nesmí skončit neroztříděná jen proto, že model chvíli neběží."""
+    """Model runs but couldn't handle this batch (truncated or nonsensical reply). Counts as a
+    batch failure – otherwise one e-mail the model loops on would stop everything. Timeout and
+    server error are Unavailable instead: that is usually Ollama (out of memory, crashed runner),
+    not the mail, and a batch must not end up unsorted just because the model is briefly down."""
 
 
-# Strop délky odpovědi v tokenech: zacyklený model skončí useknutou odpovědí (= chyba dávky), ne timeoutem
+# Reply length cap in tokens: a looping model ends with a truncated reply (= batch failure), not a timeout
 MIN_REPLY_TOKENS = 4096
 MAX_REPLY_BYTES = 10_000_000
 
@@ -44,12 +44,12 @@ _direct = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedire
 
 
 def chat(cfg: dict, system: str, user: str, schema: dict | None = None) -> str:
-    """Jedna odpověď modelu; se `schema` vynutí JSON (nebo o něj požádá v promptu)."""
+    """One model reply; with `schema` forces JSON (or asks for it in the prompt)."""
     payload = {
         "model": cfg["model"],
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
         "stream": False,
-        "think": False,  # uvažující modely jinak "přemýšlí" minuty nad každou dávkou
+        "think": False,  # reasoning models would otherwise "think" for minutes over each batch
         "options": {"temperature": 0.1, "num_ctx": cfg["num_ctx"], "num_predict": reply_tokens(cfg)},
     }
     if schema and cfg["model"] in _schema_in_prompt:
@@ -87,13 +87,13 @@ def chat(cfg: dict, system: str, user: str, schema: dict | None = None) -> str:
 
 
 def reply_tokens(cfg: dict) -> int:
-    """Strop délky odpovědi: roste s kontextem, protože s ním rostou i dávky."""
+    """Reply length cap: grows with context, because batches grow with it too."""
     return max(MIN_REPLY_TOKENS, cfg["num_ctx"] // 4)
 
 
 def parse(reply: str):
-    """JSON objekt z odpovědi modelu (i když je kolem něj text); None, když tam žádný není.
-    Řetězce jsou zbavené znaků, které nejdou uložit – model je umí opsat z e-mailu."""
+    """JSON object from the model reply (even with text around it); None when there is none.
+    Strings are stripped of characters that can't be stored – the model may copy them from an e-mail."""
     try:
         data = json.loads(reply[reply.find("{"): reply.rfind("}") + 1])
     except (ValueError, RecursionError):
@@ -102,7 +102,7 @@ def parse(reply: str):
 
 
 def models(cfg: dict, path: str) -> list[str] | None:
-    """Názvy modelů z /api/tags (stažené) nebo /api/ps (v paměti); None = Ollama neběží."""
+    """Model names from /api/tags (downloaded) or /api/ps (in memory); None = Ollama not running."""
     try:
         with _direct.open(f"{cfg['ollama_url']}{path}", timeout=1.5) as r:
             return [m["name"] for m in json.load(r)["models"]]
@@ -111,18 +111,18 @@ def models(cfg: dict, path: str) -> list[str] | None:
 
 
 def unload(cfg: dict) -> None:
-    """Uvolní model z paměti (Ollama běží dál)."""
+    """Unloads the model from memory (Ollama keeps running)."""
     req = urllib.request.Request(f"{cfg['ollama_url']}/api/generate",
                                  data=json.dumps({"model": cfg["model"], "keep_alive": 0}).encode())
     _direct.open(req, timeout=20).read()
 
 
 def is_local(url: str) -> bool:
-    """Míří adresa modelu na tento počítač?"""
+    """Does the model URL point to this computer?"""
     host = (urlparse(url).hostname or "").lower()
     if host == "localhost":
         return True
     try:
-        return ipaddress.ip_address(host).is_loopback   # "127.evil.example" je jméno, ne adresa
+        return ipaddress.ip_address(host).is_loopback   # "127.evil.example" is a name, not an address
     except ValueError:
         return False

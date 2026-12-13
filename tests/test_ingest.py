@@ -1,4 +1,4 @@
-"""Uložení běhu: co z odpovědi modelu vznikne v databázi."""
+"""Saving a run: what the model answer creates in the database."""
 import datetime as dt
 import unittest
 
@@ -40,11 +40,11 @@ class Ingest(StoreCase):
     def test_task_the_thread_already_tracks_is_not_repeated(self):
         self.save([mail(1)], action_items=[action(1, "Deploy")])
         self.save([mail(2, minutes=5)], action_items=[action(1, "Deploy")], fyi=[{"email": 1, "note": "same ask"}])
-        self.save([mail(3, conversation=3, minutes=6)], action_items=[action(1, "Deploy")])   # jiné vlákno
+        self.save([mail(3, conversation=3, minutes=6)], action_items=[action(1, "Deploy")])   # another thread
         self.assertEqual(self.items("message_id", "kind = 'action'"), [(1,), (3,)])
 
     def test_unsorted_mail_addressed_to_the_reader_is_important(self):
-        self.save([mail(9, conversation=9, sent=True)])                                   # odtud víme, kdo je čtenář
+        self.save([mail(9, conversation=9, sent=True)])                                   # tells us who the reader is
         self.save([mail(1, to="Me <me@x>", subject="Re: Can somebody help me"),
                    mail(2, conversation=2, to="Team <team@x>", cc="Me <me@x>", subject="Minutes")])
         self.assertEqual(self.items("kind, text, priority"),
@@ -81,23 +81,23 @@ class Ingest(StoreCase):
         self.assertEqual(self.items("text, due", "kind = 'action'"),
                          [("Send the list", "2026-12-12"), ("Review", "2026-12-20")])
         for what in ("All-hands hosted by Martin", "Porada od 10 do 12", "Termín schůzky", "Due diligence call",
-                     "Alice on vacation until then", "Things to do"):          # běžná slova termín nedělají
+                     "Alice on vacation until then", "Things to do"):          # common words make no deadline
             self.assertEqual(ingest._Run._deadlines([{"email": 1, "date": "2026-12-16", "what": what}], TODAY), {}, what)
         past = [{"email": 1, "date": "2026-11-30", "what": "Deadline for the old list"}]
         self.assertEqual(ingest._Run._deadlines(past, TODAY), {})
 
     def test_promise_in_sent_mail_is_kept_apart_from_tasks(self):
         sent = mail(1, sent=True, new=True, subject="Re: Report", body="I will send it on Friday.")
-        old = mail(3, conversation=3, sent=True, subject="Old", body="I will call you.")   # jen kontext k nové poště
+        old = mail(3, conversation=3, sent=True, subject="Old", body="I will call you.")   # only context for new mail
         promises = [{"email": 1, "what": "Send the report to Bob", "due": "2026-12-11"},
                     {"email": 1, "what": "Send the report to Bob", "due": "2026-12-11"},
                     {"email": 2, "what": "Not from a sent mail", "due": ""},
                     {"email": 3, "what": "Call Bob", "due": ""}]
         self.save([sent, mail(2, conversation=2), old], promises=promises)
-        self.save([sent], promises=promises)                           # znovu shrnuto: nezdvojí se
-        self.save([dict(sent, new=False), mail(4, minutes=5)], now=NOW + dt.timedelta(days=1))   # jako kontext
+        self.save([sent], promises=promises)                           # summarized again: not duplicated
+        self.save([dict(sent, new=False), mail(4, minutes=5)], now=NOW + dt.timedelta(days=1))   # as context
         self.assertEqual(self.items("substr(created_at, 1, 10)", "kind = 'promise'"), [(TODAY,)])
-        self.assertIn("Send the report to Bob", self.note())           # slib zůstal v poznámce svého dne
+        self.assertIn("Send the report to Bob", self.note())           # the promise stayed in the note of its day
         self.assertEqual(self.items("kind, text, due, status", "kind = 'promise'"),
                          [("promise", "Send the report to Bob", "2026-12-11", "open")])
         self.assertIn("### Promised\n\n- [ ] Send the report to Bob — *Alice*", self.note())
@@ -117,7 +117,7 @@ class Ingest(StoreCase):
                   important=[{"email": 1, "note": "new note", "priority": "normal"}])
         self.assertEqual(self.items("id, status, priority, closed_by", "kind = 'action'"),
                          [(1, "done", "normal", "user")])
-        self.assertEqual(self.items("created_at", "kind = 'action'"), [(NOW.isoformat(),)])   # vznik se nemění
+        self.assertEqual(self.items("created_at", "kind = 'action'"), [(NOW.isoformat(),)])   # created_at unchanged
         self.assertEqual(self.items("text", "kind = 'important'"), [("new note",)])
         self.assertEqual(self.db.execute("SELECT count(*) FROM runs").fetchone()[0], 1)
 
@@ -126,13 +126,13 @@ class Ingest(StoreCase):
                    invitation(4, bulk=True)],
                   action_items=[action(1, "Accept the invitation")],
                   dates=[{"email": 1, "date": "2026-12-10 09:30", "what": "Planning"}])
-        # jedna položka pozvánky; úkol od modelu → FYI, termín se nezdvojuje; hromadná a proběhlá ne
+        # one invitation item; task from the model → FYI, deadline not duplicated; bulk and past ones not
         self.assertEqual(self.items("kind, text, due", "message_id = 1"),
                          [("fyi", "Accept the invitation", None), ("invite", "Planning", "2026-12-10 09:30")])
         self.assertEqual(self.items("kind", "message_id IN (2, 3, 4) AND kind = 'invite'"), [])
         self.assertIn("- [ ] Respond to invitation: Planning — *Alice* · [mail](message://%3C1%40x%3E) 📅 2026-12-10", self.note())
         ui.set_status(self.cfg, self.items("id", "kind = 'invite'")[0][0], "done")
-        self.save([invitation(1)])                      # znovu shrnuto: stav pozvánky drží
+        self.save([invitation(1)])                      # summarized again: invitation state holds
         self.assertEqual(self.items("status", "kind = 'invite'"), [("done",)])
 
 

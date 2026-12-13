@@ -1,4 +1,4 @@
-"""Složky Mailu: která je doručená pošta, která odeslaná a které se přeskakují."""
+"""Mail folders: which is the inbox, which is sent, and which are skipped."""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ def split_mailbox_url(url: str) -> tuple[str, str]:
 
 
 def folder_kind(folder: str) -> str:
-    """'inbox' | 'skip' | 'other' podle první a poslední části cesty."""
+    """'inbox' | 'skip' | 'other' by the first and last path segment."""
     parts = [p.lower() for p in folder.split("/")]
     if parts[-1] in INBOX_NAMES:
         return "inbox"

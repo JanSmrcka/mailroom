@@ -1,5 +1,5 @@
-"""Pohled po lidech pro UI: s kým co mám – jeho otevřené úkoly, na co od něj čekám, společná
-vlákna a nejbližší schůzky."""
+"""People view for the UI: what I have with whom – their open tasks, what I'm waiting on from them,
+shared threads and upcoming meetings."""
 
 from __future__ import annotations
 
@@ -12,11 +12,11 @@ from .store import opened
 from .text import thread_title
 from .ui import _items
 
-RECENT_DAYS = 30  # jak daleko zpět sahají „společná vlákna“ a „poslední zprávy“
+RECENT_DAYS = 30  # how far back „shared threads“ and „recent messages“ reach
 
 
 def people(cfg: dict) -> list[dict]:
-    """Lidé, se kterými si píšu: napřed ti, se kterými něco visí, pak podle poslední zprávy."""
+    """People I correspond with: first those with something pending, then by latest message."""
     with opened() as db:
         return [dict(r) for r in db.execute(
             "SELECT p.id, p.name, p.address, "
@@ -30,7 +30,7 @@ def people(cfg: dict) -> list[dict]:
 
 
 def person(cfg: dict, key: str, now: dt.datetime | None = None) -> dict:
-    """Vše, co mám s jedním člověkem; `key` = jeho ID nebo adresa."""
+    """Everything I have with one person; `key` = their ID or address."""
     now = now or dt.datetime.now().astimezone()
     since = (now - dt.timedelta(days=RECENT_DAYS)).isoformat()
     late = (now - dt.timedelta(days=cfg["waiting_days"])).isoformat()
@@ -55,7 +55,7 @@ def person(cfg: dict, key: str, now: dt.datetime | None = None) -> dict:
 
 
 def meeting(cfg: dict, key: str, now: dt.datetime | None = None) -> dict:
-    """Příprava na schůzku, která teprve začne: kdo tam bude, co s kým visí a kde stojí společná vlákna."""
+    """Prep for an upcoming meeting: who will be there, what is pending with whom, where shared threads stand."""
     now = now or dt.datetime.now().astimezone()
     since = (now - dt.timedelta(days=RECENT_DAYS)).isoformat()
     late = (now - dt.timedelta(days=cfg["waiting_days"])).isoformat()
@@ -80,7 +80,7 @@ def meeting(cfg: dict, key: str, now: dt.datetime | None = None) -> dict:
 
 
 def _meetings(db, who, now: dt.datetime) -> list[dict]:
-    """Nadcházející schůzky, kde je mezi účastníky."""
+    """Upcoming meetings where they are among the attendees."""
     out = []
     for m in db.execute("SELECT * FROM meetings WHERE start > ? ORDER BY start", (now.isoformat(),)):
         attendees = json.loads(m["attendees"])
@@ -92,8 +92,8 @@ def _meetings(db, who, now: dt.datetime) -> list[dict]:
 
 
 def _threads(db, person_ids, since: str) -> list[dict]:
-    """Vlákna z poslední doby, kde někdo z těch lidí psal nebo byl mezi adresáty, nejnovější první.
-    `item` = položka z vlákna, přes kterou jde vlákno otevřít a shrnout."""
+    """Recent threads where any of these people wrote or was a recipient, newest first.
+    `item` = an item from the thread through which the thread can be opened and summarized."""
     person_ids = [person_ids] if isinstance(person_ids, int) else list(person_ids)
     if not person_ids:
         return []

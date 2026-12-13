@@ -1,4 +1,4 @@
-"""Poznámky v Obsidianu."""
+"""Notes in Obsidian."""
 import datetime as dt
 import unittest
 
@@ -9,7 +9,7 @@ from mailroom import notes, text, ui
 class Formatting(unittest.TestCase):
     def test_markdown_is_neutralised(self):
         self.assertEqual(notes.md("- fix #EC-12 [[x]] <b>\n now"), r"fix \#EC-12 \[\[x\]\] \<b\> now")
-        self.assertEqual(notes.md("Invoice https://www.evil.example/pay ![[x]] %%"),     # předmět, odesílatel
+        self.assertEqual(notes.md("Invoice https://www.evil.example/pay ![[x]] %%"),     # subject, sender
                          r"Invoice evil.example (link in the e-mail) \!\[\[x\]\] \%\%")
         self.assertEqual(notes.md("see https://www.www.evil.com/x"), "see evil.com (link in the e-mail)")
 
@@ -39,13 +39,13 @@ class Notes(StoreCase):
     def test_tick_survives_a_rewrite_of_the_note(self):
         self.save([mail(1)], action_items=[action(task="Deploy")])
         self.tick()
-        notes.export_day(self.db, self.cfg, TODAY)            # běh přepisuje poznámku dřív, než si ji kdo přečetl
+        notes.export_day(self.db, self.cfg, TODAY)            # the run rewrites the note before anyone read it
         self.assertEqual(self.items("status, closed_by"), [("done", "user")])
         self.assertIn("- [x] Deploy", self.note())
 
     def test_stale_note_does_not_override_the_database(self):
         self.save([mail(1)], action_items=[action(task="Deploy")])
-        with self.db:                                         # zavřeno jinde, poznámku se nepodařilo zapsat
+        with self.db:                                         # closed elsewhere, the note could not be written
             self.db.execute("UPDATE items SET status = 'done', closed_by = 'user', status_at = '2026-12-08'")
         notes.import_notes(self.db, self.cfg)
         self.assertEqual(self.items("status"), [("done",)])
@@ -54,7 +54,7 @@ class Notes(StoreCase):
     def test_note_line_of_another_item_is_ignored(self):
         self.save([mail(1)], action_items=[action(task="Old task")])
         stale = self.note().replace("- [ ]", "- [x]")
-        with self.db:                                         # obnova ze zálohy: ID 1 dostane jiný úkol jiného dne
+        with self.db:                                         # restore from backup: ID 1 = other task, other day
             self.db.execute("DELETE FROM runs")
             self.db.execute("DELETE FROM sqlite_sequence")
         self.save([mail(2)], action_items=[action(task="New task")], now=NOW + dt.timedelta(days=1))

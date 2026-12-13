@@ -1,4 +1,4 @@
-"""Úklid a záloha databáze."""
+"""Database cleanup and backup."""
 import datetime as dt
 import sqlite3
 import unittest
@@ -15,7 +15,7 @@ class Maintenance(StoreCase):
         ui.set_status(self.cfg, 1, "done")
         store.prune(self.db, self.cfg, NOW)
         self.assertEqual([tuple(r) for r in self.db.execute("SELECT id, body FROM messages ORDER BY id")],
-                         [(1, None), (2, "Can you deploy?"), (3, "Can you deploy?")])   # 3: úkol je ještě otevřený
+                         [(1, None), (2, "Can you deploy?"), (3, "Can you deploy?")])   # 3: the task is still open
         self.assertEqual(len(self.items()), 3)
         with self.assertRaises(SystemExit):
             drafts.draft_reply(self.cfg, 1)
@@ -23,7 +23,7 @@ class Maintenance(StoreCase):
     def test_restore_replaces_the_live_database_even_with_a_journal_beside_it(self):
         self.save([mail(1)], action_items=[action(task="Before backup")])
         store.backup(self.db, self.cfg, NOW)
-        self.save([mail(2, conversation=2)], action_items=[action(task="After backup")])   # zůstává v -wal
+        self.save([mail(2, conversation=2)], action_items=[action(task="After backup")])   # stays in -wal
         self.assertTrue(config.db_file().with_name("mail.db-wal").exists())
         self.assertEqual(store.restore().name, f"mail-{TODAY}.db")
         self.assertEqual(self.items("text"), [("Before backup",)])
@@ -33,7 +33,7 @@ class Maintenance(StoreCase):
     def test_notes_stored_without_a_mail_get_their_mail_back(self):
         self.save([mail(1, subject="Re: Website", body="Jiří Veselý will resolve the VPN access tomorrow."),
                    mail(2, subject="Re: Website", body="Thanks.", minutes=5), mail(3, conversation=3, subject="Lunch")])
-        with self.db:   # jak to ukládala starší verze: termín bez vazby na e-mail
+        with self.db:   # as an older version stored it: deadline not tied to an e-mail
             self.db.execute("INSERT INTO items (run_id, kind, text, due) VALUES (1, 'date', "
                             "'VPN access resolution by Jiří Veselý', '2026-12-10')")
             self.db.execute("INSERT INTO items (run_id, kind, text, due) VALUES (1, 'date', 'Unrelated', '2026-12-11')")
@@ -42,7 +42,7 @@ class Maintenance(StoreCase):
         self.db = store.open_store()
         self.addCleanup(self.db.close)
         self.assertEqual(self.items("text, message_id", "kind = 'date'"),
-                         [("VPN access resolution by Jiří Veselý", 1), ("Unrelated", None)])   # tip se nedělá
+                         [("VPN access resolution by Jiří Veselý", 1), ("Unrelated", None)])   # no guessing
 
     def test_daily_backup_and_rotation(self):
         self.save([mail(1)], action_items=[action()])

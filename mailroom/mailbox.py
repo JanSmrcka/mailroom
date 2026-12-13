@@ -1,7 +1,7 @@
-"""Pošta: jediné místo, kudy zbytek aplikace chodí do schránky.
+"""Mail: the only place through which the rest of the app reaches the mailbox.
 
-Volání předává zdroji z konfigurace (viz sources) a hlídá vypnuté účty: co pochází z účtu
-v „accounts_off“, sem neprojde, ať zdroj zapomene na cokoli.
+Passes calls to the source from the config (see sources) and guards disabled accounts: anything from
+an account in "accounts_off" does not get through here, whatever the source forgets.
 """
 
 from __future__ import annotations

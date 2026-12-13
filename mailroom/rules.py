@@ -1,4 +1,4 @@
-"""Pravidla jedním klikem: ztlumené vlákno, odesílatel „vždy FYI“ a „vždy důležitý“."""
+"""One-click rules: muted thread, sender „always FYI“ and „always important“."""
 
 from __future__ import annotations
 
@@ -9,13 +9,13 @@ from . import notes
 from .store import RUN_DAY, opened
 from .text import thread_title
 
-# název v UI → (čeho se pravidlo týká, účinek)
+# name in UI → (what the rule applies to, effect)
 RULE_KINDS = {"mute": ("thread", "fyi"), "fyi": ("sender", "fyi"), "high": ("sender", "high")}
 
 
 def apply_rules(db: sqlite3.Connection, batch: list[dict]) -> None:
-    """Označí zprávy, na které se vztahuje pravidlo: ztlumené vlákno a odesílatel „vždy FYI“ se
-    chovají jako hromadná pošta, odesílatel „vždy důležitý“ dostane značku vip."""
+    """Marks messages a rule applies to: a muted thread and an „always FYI“ sender behave
+    like bulk mail, an „always important“ sender gets the vip mark."""
     rules = {(r["kind"], r["key"]): r["effect"] for r in db.execute("SELECT * FROM rules")}
     for m in batch:
         if m["sent"]:
@@ -28,7 +28,7 @@ def apply_rules(db: sqlite3.Connection, batch: list[dict]) -> None:
 
 
 def add_rule(cfg: dict, name: str, item_id: int) -> None:
-    """`mute` = ztlumit vlákno položky; `fyi` / `high` = její odesílatel je vždy FYI / vždy důležitý."""
+    """`mute` = mute the item's thread; `fyi` / `high` = its sender is always FYI / always important."""
     kind, effect = RULE_KINDS[name]
     with opened() as db:
         m = db.execute("SELECT m.* FROM items i JOIN messages m ON m.id = i.message_id WHERE i.id = ?",
@@ -58,8 +58,8 @@ def remove_rule(rule_id: int) -> None:
 
 
 def _reclassify(db: sqlite3.Connection, effect: str, where: str, arg) -> set[str]:
-    """Promítne pravidlo do už uložených položek. Úkoly nechává být – ty zavírá jen uživatel.
-    Vrací dny, jejichž poznámku je potřeba přegenerovat."""
+    """Applies the rule to already stored items. Leaves tasks alone – only the user closes those.
+    Returns days whose note needs regenerating."""
     scope = f"message_id IN (SELECT id FROM messages WHERE sent = 0 AND {where})"
     days = {r[0] for r in db.execute(
         f"SELECT DISTINCT {RUN_DAY} FROM items i JOIN runs r ON r.id = i.run_id WHERE i.{scope}", (arg,))}

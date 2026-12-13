@@ -1,4 +1,4 @@
-"""Nepřátelská pošta a cizí vstup: co e-mail, odkaz nebo odpověď modelu nesmí dokázat."""
+"""Hostile mail and foreign input: what an e-mail, link or model answer must not be able to do."""
 import contextlib
 import datetime as dt
 import io
@@ -17,7 +17,7 @@ from mailroom import cli, config, emlx, llm, mailbox, pipeline, prompts, service
 from mailroom.ingest import grounded
 from mailroom.sources import apple_mail
 
-ACTIVE = r"[\\`*_\[\]<>|~#&!]"  # čím Markdown něco začíná
+ACTIVE = r"[\\`*_\[\]<>|~#&!]"  # what starts something in Markdown
 
 
 class Rendering(unittest.TestCase):
@@ -27,7 +27,7 @@ class Rendering(unittest.TestCase):
                         "<img\nsrc=https://evil.example/x>", "<" + "a" * 400 + ">", "_https://evil.example/x_",
                         "obsidian://open?vault=x", "file:///etc/passwd", "# heading", "`code` *bold* ~~gone~~ a|b"):
             out = text.md_text(payload)
-            self.assertNotRegex(re.sub(r"\\.", "", out), ACTIVE, payload)   # každý takový znak je zneškodněný
+            self.assertNotRegex(re.sub(r"\\.", "", out), ACTIVE, payload)   # every such character is escaped
             self.assertNotRegex(out, r"(?i)(?:https?|obsidian|file)://", payload)
             self.assertNotIn("\n", out, payload)
         self.assertEqual(text.md_text("Floor is 8 %. Send it (today), please: v2.1"), "Floor is 8 %. Send it (today), please: v2.1")
@@ -153,7 +153,7 @@ TODAY_ISO = f"{NOW:%Y-%m-%d}"
 
 
 class PoisonPill(PipelineCase):
-    """E-mail, se kterým si model neporadí, nesmí zastavit zpracování ostatní pošty."""
+    """An e-mail the model cannot handle must not stop processing of other mail."""
 
     def test_batch_that_keeps_failing_goes_one_by_one_and_then_unsorted(self):
         self.inbox = [mail(1, subject="Poison", to="Me <me@x>"), mail(2, conversation=2, subject="Deploy"),
@@ -171,7 +171,7 @@ class PoisonPill(PipelineCase):
             with self.assertRaises(SystemExit):
                 self.run_at(NOW + dt.timedelta(minutes=10 * attempt))
         self.assertEqual(self.items(), [])
-        self.run_at(NOW + dt.timedelta(hours=1))               # teď po jedné: zdravá zpráva projde
+        self.run_at(NOW + dt.timedelta(hours=1))               # now one by one: the healthy message gets through
         self.assertEqual(self.items("message_id, kind, text"), [
             (2, "action", "Deploy it"), (1, "important", "Not sorted by the model, please read: Poison")])
         self.assertIsNone(store.get_meta(self.db, "model_failures"))
@@ -209,11 +209,11 @@ class PoisonPill(PipelineCase):
             with self.assertRaises(llm.Failed):
                 self.run_at(NOW + dt.timedelta(minutes=10 * attempt))
         self.run_at(NOW + dt.timedelta(hours=1))
-        self.assertEqual(self.items("message_id, kind"), [(2, "action"), (1, "fyi")])   # neroztříděná, ale uložená
+        self.assertEqual(self.items("message_id, kind"), [(2, "action"), (1, "fyi")])   # not triaged, but saved
 
 
 class ModelErrors(unittest.TestCase):
-    """Co je „model neběží“ (nepočítá se dávce) a co „model si s dávkou neporadil“ (počítá se)."""
+    """What is "model not running" (not counted against the batch) and what is "model failed the batch" (counted)."""
     CFG = {"model": "m", "num_ctx": 4096, "ollama_url": "http://localhost:1"}
 
     def chat_failing_with(self, error):
@@ -248,11 +248,11 @@ class ModelErrors(unittest.TestCase):
             for _ in range(2):
                 with self.assertRaises(llm.Failed):
                     llm.chat({**self.CFG, "num_ctx": 65536}, "s", "u")
-        self.assertEqual(sent["options"]["num_predict"], 16384)   # roste s kontextem
+        self.assertEqual(sent["options"]["num_predict"], 16384)   # grows with context
 
 
 class Identity(PipelineCase):
-    """Message-ID si může okopírovat kdokoli: samo o sobě zprávu neurčuje."""
+    """Anyone can copy a Message-ID: on its own it does not identify a message."""
 
     def test_copied_message_id_neither_takes_over_a_task_nor_hides_the_new_mail(self):
         self.inbox = [mail(101, subject="Lease", sender="Carol White", address="carol@x")]
@@ -263,7 +263,7 @@ class Identity(PipelineCase):
         self.inbox.append(forged)
         self.run_at(NOW + dt.timedelta(hours=1))
         self.assertEqual(self.items("message_id, text", "kind = 'action'"), [(101, "Sign the lease"), (202, "Pay now")])
-        self.inbox = [forged]                                   # původní zpráva z Mailu zmizí: úkol na cizí nepřejde
+        self.inbox = [forged]                                   # original gone from Mail: task not moved to the forgery
         self.run_at(NOW + dt.timedelta(hours=2))
         self.assertEqual(self.items("message_id, text", "kind = 'action'"), [(101, "Sign the lease"), (202, "Pay now")])
 
@@ -276,7 +276,7 @@ class Identity(PipelineCase):
         self.run_at(NOW + dt.timedelta(hours=1))
         self.assertEqual(self.summarised(), ["New"])
         self.inbox = [mail(77, subject="Lease", received=NOW.astimezone(abroad), link=self.inbox[0]["link"]), self.inbox[1]]
-        self.run_at(NOW + dt.timedelta(hours=2))                # přečíslovaná po cestě: pořád táž zpráva
+        self.run_at(NOW + dt.timedelta(hours=2))                # renumbered on the way: still the same message
         self.assertEqual(sorted(r[0] for r in self.db.execute("SELECT id FROM messages")), [2, 77])
 
 
@@ -336,7 +336,7 @@ class CommandLine(unittest.TestCase):
         self.assertEqual(self.parse("--", "meeting", "--uninstall").args, ["--uninstall"])
         self.assertFalse(self.parse("--", "meeting", "--uninstall").uninstall)
         with self.assertRaises(SystemExit):
-            self.parse("--un")                                    # žádné zkratky přepínačů
+            self.parse("--un")                                    # no option abbreviations
         for argv in (["meeting", "--uninstall"], ["items", "--install"], ["person", "--dry-run", "1"]):
             with mock.patch("sys.argv", ["mailroom.py", *argv]), contextlib.redirect_stderr(io.StringIO()), \
                     mock.patch.object(cli, "_dispatch") as dispatch, self.assertRaises(SystemExit):
@@ -357,7 +357,7 @@ class Network(unittest.TestCase):
         proxies = [h for h in llm._direct.handlers if type(h).__name__ == "ProxyHandler"]
         self.assertTrue(all(not h.proxies for h in proxies))
         with mock.patch.dict("os.environ", {"http_proxy": "http://127.0.0.1:9", "HTTP_PROXY": "http://127.0.0.1:9"}):
-            self.assertIsNone(llm.models({"ollama_url": "http://127.0.0.1:1"}, "/api/tags"))   # přímo, ne přes proxy
+            self.assertIsNone(llm.models({"ollama_url": "http://127.0.0.1:1"}, "/api/tags"))   # directly, not via proxy
 
     def test_model_on_another_machine_is_a_visible_problem(self):
         for url, local in (("http://localhost:11434", True), ("http://127.0.0.1:11434", True), ("http://[::1]:11434", True),
@@ -395,7 +395,7 @@ class AtRest(StoreCase):
         folder = self.root / "vault"
         folder.mkdir()
         path = folder / "2026-12-10 Mail summary.md"
-        (folder / f".{path.name}.tmp").symlink_to(victim)     # dřívější předvídatelné jméno
+        (folder / f".{path.name}.tmp").symlink_to(victim)     # the former predictable name
         notes.write_note(path, "note")
         self.assertEqual(victim.read_text(), "keep")
         self.assertEqual(path.read_text(), "note\n")
@@ -405,7 +405,7 @@ class AtRest(StoreCase):
             notes.write_note(path, "again")
         finally:
             os.umask(umask)
-        self.assertEqual(self.mode(path), 0o644)                # jako běžný soubor, ať jde vault sdílet
+        self.assertEqual(self.mode(path), 0o644)                # like a normal file, so the vault can be shared
 
     def test_health_names_a_model_that_is_not_on_this_mac(self):
         self.patch(llm, "models", lambda cfg, path: [])

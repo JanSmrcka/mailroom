@@ -1,8 +1,8 @@
-"""Čekání na odpověď: kdy končí a kdy o sobě dá vědět.
+"""Waiting for a reply: when it ends and when it speaks up.
 
-Čekání končí, když ve vlákně po odeslání napíše právě ten člověk, na kterého se čeká, a model
-potvrdí, že na otázku odpověděl. Posuzuje se skutečný text jeho zpráv přečtený z Mailu (ať leží
-v kterékoli složce) – nikdy se nezavírá naslepo.
+A wait ends when the very person being waited on writes in the thread after sending, and the model
+confirms they answered the question. The actual text of their messages read from Mail (in any
+folder) is judged – a wait is never closed blindly.
 """
 
 from __future__ import annotations
@@ -15,17 +15,17 @@ from . import llm, mailbox, prompts
 from .people import same_person
 from .text import poses_as_instructions
 
-# automatická odpověď není odpověď na otázku
+# an auto-reply is not an answer to the question
 AUTO_REPLY = re.compile(r"^\s*(automatic reply|automatická odpověď|out of office|mimo kancelář|autoreply)\s*:", re.I)
-REPLY_CHARS = 3000   # kolik z každé odpovědi jde modelu k posouzení
-MAX_JUDGED = 5       # kolik čekání nejvýš posoudit v jednom běhu (zbytek příště)
+REPLY_CHARS = 3000   # how much of each reply goes to the model for judging
+MAX_JUDGED = 5       # max waits to judge in one run (the rest next time)
 
 
 def update(db: sqlite3.Connection, cfg: dict, judge: bool = True) -> None:
-    """Projde vlákna, kde se na někoho čeká. Zprávy od toho člověka, které ještě nikdo neposoudil,
-    dá modelu najednou: odpověděl → čekání končí; neodpověděl → trvá a nese značku `replied_at`;
-    model nic kloudného neřekl nebo není k dispozici → zkusí se to příště. `judge=False` (model
-    má zrovna pauzu) jen nic nedělá."""
+    """Goes through threads where someone is awaited. Messages from that person not yet judged go
+    to the model at once: answered → wait ends; not answered → wait stays and gets `replied_at`;
+    model said nothing useful or is unavailable → retry next time. `judge=False` (model is
+    paused) just does nothing."""
     rows = db.execute("SELECT w.*, p.address FROM waiting w LEFT JOIN people p ON p.id = w.person_id "
                       "WHERE w.status = 'open' AND w.conversation > 0 ORDER BY w.sent_at").fetchall()
     threads: dict[int, list[dict]] = {}
@@ -43,7 +43,7 @@ def update(db: sqlite3.Connection, cfg: dict, judge: bool = True) -> None:
         try:
             verdict = _answers(cfg, w, new)
         except SystemExit:
-            return  # model teď není k dispozici
+            return  # model unavailable right now
         newest = new[-1]["received"].isoformat()
         with db:
             if verdict is True:
@@ -53,8 +53,8 @@ def update(db: sqlite3.Connection, cfg: dict, judge: bool = True) -> None:
 
 
 def _replies(w, thread: list[dict]) -> list[dict]:
-    """Zprávy vlákna od člověka, na kterého se čeká, poslané po otázce; nejstarší první. Pozná se
-    podle adresy, bez ní podle celého jména. Automatické odpovědi se nepočítají."""
+    """Thread messages from the awaited person sent after the question; oldest first. Matched
+    by address, without one by full name. Auto-replies don't count."""
     def theirs(m: dict) -> bool:
         sender = ((m.get("people") or {}).get("from") or [("", "")])[0]
         if m["sent"] or m["received"].isoformat() <= w["sent_at"] or AUTO_REPLY.match(m["subject"] or ""):
@@ -64,8 +64,8 @@ def _replies(w, thread: list[dict]) -> list[dict]:
 
 
 def _answers(cfg: dict, w, replies: list[dict]) -> bool | None:
-    """Odpovídají zprávy na to, co čtenář chtěl? None = model neodpověděl srozumitelně.
-    Zpráva, která se snaží verdikt nadiktovat, čekání nezavře."""
+    """Do the messages answer what the reader wanted? None = model gave no clear answer.
+    A message trying to dictate the verdict doesn't close the wait."""
     text = "\n\n".join(m["body"] for m in replies if m["body"])
     if not text.strip() or poses_as_instructions(text) or '"answered"' in text:
         return False
@@ -76,8 +76,8 @@ def _answers(cfg: dict, w, replies: list[dict]) -> bool | None:
 
 
 def nudge(db: sqlite3.Connection, cfg: dict, now: dt.datetime, limit: int) -> list[sqlite3.Row]:
-    """Čekání, která přetáhla `waiting_days` a ještě o sobě nedala vědět – nejvýš `limit` najednou,
-    nejstarší první; ostatní přijdou na řadu v dalších bězích. Vrácená označí jako ohlášená."""
+    """Waits past `waiting_days` not yet announced – at most `limit` at once, oldest first;
+    the rest come up in later runs. Marks the returned ones as announced."""
     late = (now - dt.timedelta(days=cfg["waiting_days"])).isoformat()
     rows = db.execute("SELECT * FROM waiting WHERE status = 'open' AND nudged_at IS NULL AND sent_at <= ? "
                       "ORDER BY sent_at LIMIT ?", (late, limit)).fetchall()

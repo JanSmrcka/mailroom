@@ -1,8 +1,8 @@
-"""Zdroj Apple Mail: index zpráv (SQLite „Envelope Index“), účty, složky a výběr zpráv ke zpracování.
+"""Apple Mail source: message index (SQLite "Envelope Index"), accounts, folders and picking messages to process.
 
-Index říká, které zprávy existují a kde leží; obsah se čte z .emlx souborů (viz emlx).
-ROWID zprávy v indexu je zároveň její `id` v AppleScriptu a klíč v naší databázi.
-Čtení vyžaduje Plný přístup k disku. Rozhraní zdroje popisuje sources.MailSource.
+The index says which messages exist and where they live; content is read from .emlx files (see emlx).
+A message's ROWID in the index is also its `id` in AppleScript and the key in our database.
+Reading requires Full Disk Access. The source interface is described by sources.MailSource.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ from . import account_on
 
 NAME = "apple_mail"
 
-# ---- index a účty -----------------------------------------------------------
+# ---- index and accounts -----------------------------------------------------
 
 def mail_version_dir(cfg: dict) -> Path:
     mail_dir = Path(cfg["mail_dir"]).expanduser()
@@ -55,13 +55,13 @@ def open_index(vdir: Path) -> sqlite3.Connection:
 
 
 def query_index(vdir: Path, sql: str, args=()) -> list[tuple]:
-    """Jeden dotaz do indexu Mailu; spojení se hned zavírá."""
+    """One query to the Mail index; the connection is closed right away."""
     with contextlib.closing(open_index(vdir)) as index:
         return index.execute(sql, args).fetchall()
 
 
 def account_names() -> dict[str, str]:
-    """UUID účtu → název z Nastavení systému (Internetové účty). Bez přístupu vrátí {}."""
+    """Account UUID → name from System Settings (Internet Accounts). Returns {} without access."""
     db = Path.home() / "Library" / "Accounts" / "Accounts4.sqlite"
     try:
         with contextlib.closing(sqlite3.connect(f"file:{quote(str(db))}?mode=ro", uri=True)) as con:
@@ -75,9 +75,9 @@ def account_names() -> dict[str, str]:
 
 
 def _readable(cfg: dict, names: dict[str, str], account: str) -> str | None:
-    """Název účtu, když se smí číst; None, když je vypnutý. Účet, jehož název nejde zjistit
-    (Internetové účty nejdou přečíst, účet je přejmenovaný), se při jakémkoli omezení nečte:
-    vypnutý účet se pozná jen podle názvu a nesmí se omylem dostat k modelu."""
+    """Account name if it may be read; None if it is disabled. An account whose name cannot be found
+    (Internet Accounts unreadable, account renamed) is not read under any restriction:
+    a disabled account is recognised only by its name and must not reach the model by mistake."""
     name = names.get(account)
     if name is None:
         return None if cfg.get("accounts_off") or cfg.get("account_filter") else account[:8]
@@ -85,7 +85,7 @@ def _readable(cfg: dict, names: dict[str, str], account: str) -> str | None:
 
 
 def accounts(cfg: dict) -> list[str]:
-    """Názvy účtů, které Mail zná (i vypnutých), seřazené."""
+    """Names of accounts Mail knows (disabled ones included), sorted."""
     names = account_names()
     return sorted({names.get(account, account[:8])
                    for account, folder in map(split_mailbox_url, (r[0] for r in query_index(
@@ -93,10 +93,10 @@ def accounts(cfg: dict) -> list[str]:
                    if account and folder})
 
 
-# ---- složky na disku ---------------------------------------------------------
+# ---- folders on disk ---------------------------------------------------------
 
 def emlx_path(vdir: Path, account: str, folder: str, rowid: int) -> Path | None:
-    """<účet>/<Složka>.mbox/<uuid>/Data/<číslice rowid//1000 pozpátku>/Messages/<rowid>.emlx"""
+    """<account>/<Folder>.mbox/<uuid>/Data/<digits of rowid//1000 reversed>/Messages/<rowid>.emlx"""
     mbox = vdir / account / "/".join(f"{p}.mbox" for p in folder.split("/"))
     shard = "/".join(reversed(str(rowid // 1000))) if rowid >= 1000 else ""
     for suffix in (".emlx", ".partial.emlx"):
@@ -121,11 +121,11 @@ def list_folders(cfg: dict) -> None:
         print(f"   {folder:<40} {total:>6}   {mark}")
 
 
-# ---- zprávy -----------------------------------------------------------------
+# ---- messages ---------------------------------------------------------------
 
 def _read(vdir: Path, account: str, folder: str, rowid: int):
-    """(zpráva, cesta k .emlx), nebo None, když ji Mail nemá staženou. Soubor, který nejde
-    rozebrat (i tisíce vnořených částí), dá prázdnou zprávu: v přehledu zůstane jako nečitelná."""
+    """(message, path to .emlx), or None if Mail has not downloaded it. A file that cannot be
+    parsed (even thousands of nested parts) gives an empty message: it stays in the digest as unreadable."""
     path = emlx_path(vdir, account, folder, rowid)
     if path is None:
         return None
@@ -138,13 +138,13 @@ def _read(vdir: Path, account: str, folder: str, rowid: int):
 
 
 def people_of(msg, name: str) -> list[tuple[str, str]]:
-    """(jméno, adresa malými písmeny) lidí z hlavičky From/To/Cc; bez adresy se člověk nepočítá."""
+    """(name, lowercase address) of people from the From/To/Cc header; a person without an address does not count."""
     pairs = safe(lambda: getaddresses([header(msg, name).replace(";", ",")]), [])
     return [(who.strip(), address.lower()) for who, address in pairs if "@" in address]
 
 
 def _sender_label(msg, sent: bool) -> str:
-    """Kdo psal; u odeslané zprávy „me → první adresát“ (+N dalších)."""
+    """Who wrote it; for a sent message "me → first recipient" (+N more)."""
     if not sent:
         name, address = parseaddr(header(msg, "From"))
         return name or address or "?"
@@ -163,13 +163,13 @@ MESSAGES_SQL = (
 
 def fetch_messages(cfg: dict, since: dt.datetime, sent: bool = False, flagged: bool = False,
                    missing: list[int] | None = None) -> list[dict]:
-    """Zprávy od `since`, nejnovější první: přijaté ve vybraných složkách, nebo (sent) odeslané;
-    `flagged` = jen ty s vlaječkou. Do `missing` přidá ID zpráv, které index zná, ale Mail je
-    (ještě) nemá stažené.
+    """Messages since `since`, newest first: received ones in the selected folders, or (sent) sent ones;
+    `flagged` = only flagged ones. Adds to `missing` the IDs of messages the index knows but Mail has
+    not downloaded (yet).
 
-    Zpráva je slovník: co říká index (id, account, mailbox, folder, conversation, received, unread,
-    flagged, sent) a co je v souboru (viz _content). Pipeline později přidává vip, tlabel, tstate
-    a attachment_texts."""
+    A message is a dict: what the index says (id, account, mailbox, folder, conversation, received, unread,
+    flagged, sent) and what is in the file (see _content). The pipeline later adds vip, tlabel, tstate
+    and attachment_texts."""
     vdir = mail_version_dir(cfg)
     names = account_names()
     rows = query_index(vdir, MESSAGES_SQL.format(only_flagged="AND m.flagged = 1 " if flagged else ""),
@@ -178,11 +178,11 @@ def fetch_messages(cfg: dict, since: dt.datetime, sent: bool = False, flagged: b
     messages, seen_ids, absent, ignored, broken = [], set(), 0, 0, 0
     for rowid, received, read, has_flag, conversation, url, label_urls in rows:
         account, folder = split_mailbox_url(url)
-        # Gmail: zpráva leží ve "Všechny zprávy" a složky jsou jen štítky
+        # Gmail: the message lives in "Všechny zprávy" (All Mail) and folders are just labels
         labels = [split_mailbox_url(u)[1] for u in (label_urls or "").split("\n") if u]
         acc_name = _readable(cfg, names, account)
         if not _in_scope([folder] + labels, cfg, sent) or acc_name is None:
-            continue  # vypnutý účet se nečte vůbec: ani soubor zprávy, ani model
+            continue  # a disabled account is not read at all: neither the message file nor by the model
         found = _read(vdir, account, folder, rowid)
         if found is None:
             absent += 1
@@ -194,7 +194,7 @@ def fetch_messages(cfg: dict, since: dt.datetime, sent: bool = False, flagged: b
             ignored += 1
             continue
         mid = header(msg, "Message-ID")
-        if mid and (mid, received) in seen_ids:  # tatáž zpráva ve více složkách (okopírované ID s jiným časem ne)
+        if mid and (mid, received) in seen_ids:  # same message in several folders (not a copied ID with another time)
             continue
         seen_ids.add((mid, received))
         messages.append({
@@ -203,7 +203,7 @@ def fetch_messages(cfg: dict, since: dt.datetime, sent: bool = False, flagged: b
             "account": acc_name,
             "mailbox": folder,
             "folder": f"{acc_name} / {next((l for l in labels if folder_kind(l) == 'inbox'), folder)}",
-            "conversation": conversation or -rowid,  # zpráva bez vlákna = vlastní vlákno
+            "conversation": conversation or -rowid,  # message without a thread = its own thread
             "received": dt.datetime.fromtimestamp(received).astimezone(),
             "unread": not read,
             "flagged": bool(has_flag),
@@ -212,7 +212,7 @@ def fetch_messages(cfg: dict, since: dt.datetime, sent: bool = False, flagged: b
         })
         try:
             messages[-1].update(_content(msg, path, cfg, sent))
-        except Exception as e:  # jedna vadná zpráva nesmí zastavit zpracování ostatních
+        except Exception as e:  # one broken message must not stop processing of the others
             broken += 1
             print(f"Pozor: zprávu {rowid} nejde rozebrat ({type(e).__name__}: {e}) – v přehledu bude bez obsahu.")
             messages[-1].update(_unreadable(msg, path, sent))
@@ -224,12 +224,12 @@ def fetch_messages(cfg: dict, since: dt.datetime, sent: bool = False, flagged: b
 
 
 def _in_scope(folders: list[str], cfg: dict, sent: bool) -> bool:
-    """Leží zpráva tam, odkud ji chceme? (`folders` = její složka a štítky)"""
+    """Is the message where we want it from? (`folders` = its folder and labels)"""
     return any(is_sent_folder(f) for f in folders) if sent else wanted(folders, cfg)
 
 
 def _content(msg, path: Path, cfg: dict, sent: bool) -> dict:
-    """Co o zprávě říká její soubor."""
+    """What the message's file says about it."""
     recipients = f"{header(msg, 'To')} {header(msg, 'Cc')}".lower()
     body = body_text(msg, cfg["max_body_chars"])
     address = parseaddr(header(msg, "From"))[1].lower()
@@ -247,13 +247,13 @@ def _content(msg, path: Path, cfg: dict, sent: bool) -> dict:
         "important": header(msg, "X-Priority").startswith("1") or header(msg, "Importance").lower() == "high",
         "attachments": safe(lambda: any(part.get_filename() for part in msg.walk()), False),
         "body": body,
-        "suspect": poses_as_instructions(f"{headers}\n{body}"),  # text míří na model, ne na čtenáře
+        "suspect": poses_as_instructions(f"{headers}\n{body}"),  # text aimed at the model, not at the reader
         "invite": safe(lambda: invite_of(msg, path), None),
     }
 
 
 def _unreadable(msg, path: Path, sent: bool) -> dict:
-    """Náhradní obsah zprávy, kterou nejde rozebrat: v přehledu zůstane, ať o ní uživatel ví."""
+    """Stand-in content of a message that cannot be parsed: it stays in the digest so the user knows about it."""
     return {"_path": str(path), "subject": header(msg, "Subject") or "(unreadable message)",
             "from": header(msg, "From"), "to": "", "cc": "", "people": {"from": [], "to": [], "cc": []},
             "sender": "me" if sent else header(msg, "From") or "?", "address": "", "bulk": False,
@@ -262,8 +262,8 @@ def _unreadable(msg, path: Path, sent: bool) -> dict:
 
 
 def thread_messages(cfg: dict, conversation: int, limit: int) -> list[dict]:
-    """Všechny zprávy vlákna z Mailu, nejstarší první (i odeslané; bez koše, spamu, konceptů
-    a vypnutých účtů)."""
+    """All messages of the thread from Mail, oldest first (sent ones too; without trash, spam, drafts
+    and disabled accounts)."""
     vdir = mail_version_dir(cfg)
     names = account_names()
     where, arg = ("m.conversation_id = ?", conversation) if conversation > 0 else ("m.ROWID = ?", -conversation)
@@ -294,10 +294,10 @@ def thread_messages(cfg: dict, conversation: int, limit: int) -> list[dict]:
 
 
 def flag_states(cfg: dict, ids) -> dict[int, bool]:
-    """Má zpráva v Mailu vlaječku? Jen zprávy, které index stále zná (přesunutá do jiné složky
-    zůstává; smazaná nebo dočasně nedostupná ve výsledku chybí). `ids` může být slovník
-    {ID: čas přijetí v sekundách}: pak se počítá jen řádek, který je opravdu ta zpráva – po
-    přestavbě indexu může totéž číslo patřit jiné."""
+    """Is the message flagged in Mail? Only messages the index still knows (one moved to another folder
+    stays; a deleted or temporarily unavailable one is missing from the result). `ids` may be a dict
+    {ID: received time in seconds}: then only a row that really is that message counts – after
+    an index rebuild the same number may belong to another one."""
     if not ids:
         return {}
     stamps = ids if isinstance(ids, dict) else {}
@@ -308,8 +308,8 @@ def flag_states(cfg: dict, ids) -> dict[int, bool]:
 
 
 def signature(cfg: dict) -> str:
-    """Otisk stavu Mailu: poslední uložená zpráva a zprávy s vlaječkou. Dokud se nezmění, nic
-    nepřišlo ani neodešlo a žádná vlaječka se nepohnula – není co číst."""
+    """Fingerprint of the Mail state: last stored message and flagged messages. While it does not change,
+    nothing came in or went out and no flag moved – there is nothing to read."""
     return "/".join(map(str, query_index(
         mail_version_dir(cfg),
         "SELECT (SELECT COALESCE(max(ROWID), 0) FROM messages), count(*), COALESCE(sum(ROWID), 0) "
@@ -317,17 +317,17 @@ def signature(cfg: dict) -> str:
 
 
 def newest_rowid(cfg: dict) -> int:
-    """Nejvyšší ROWID v indexu = kam až Mail došel s ukládáním zpráv."""
+    """Highest ROWID in the index = how far Mail has got with storing messages."""
     return query_index(mail_version_dir(cfg), "SELECT COALESCE(max(ROWID), 0) FROM messages")[0][0]
 
 
 def oldest_indexed_after(cfg: dict, rowid: int, floor: dt.datetime) -> dt.datetime | None:
-    """Datum nejstarší zprávy, kterou Mail uložil až po `rowid` (dotáhl ji se zpožděním) – jen
-    v doručené a odeslané poště účtů, které čteme; starší než `floor` se neberou."""
+    """Date of the oldest message Mail stored only after `rowid` (fetched it late) – only
+    in inbox and sent mail of accounts we read; ones older than `floor` are ignored."""
     names = account_names()
     rows = query_index(mail_version_dir(cfg), MESSAGES_SQL.format(only_flagged="AND m.ROWID > ? "),
                        (int(floor.timestamp()), rowid))
-    for _, received, _, _, _, url, label_urls in reversed(rows):  # od nejstarší
+    for _, received, _, _, _, url, label_urls in reversed(rows):  # oldest first
         account, folder = split_mailbox_url(url)
         folders = [folder] + [split_mailbox_url(u)[1] for u in (label_urls or "").split("\n") if u]
         if _readable(cfg, names, account) is None:
@@ -338,5 +338,5 @@ def oldest_indexed_after(cfg: dict, rowid: int, floor: dt.datetime) -> dt.dateti
 
 
 def attachment_texts(cfg: dict, message: dict, limit: int) -> list[tuple[str, str]]:
-    """Text příloh zprávy z fetch_messages (soubor .emlx a jeho přílohy na disku)."""
+    """Attachment texts of a message from fetch_messages (the .emlx file and its attachments on disk)."""
     return emlx.attachment_texts(Path(message["_path"]), limit)

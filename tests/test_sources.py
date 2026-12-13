@@ -1,4 +1,4 @@
-"""Zdroje pošty a vypínání účtů."""
+"""Mail sources and disabling accounts."""
 import contextlib
 import io
 import json
@@ -8,7 +8,7 @@ from helpers import NOW, PipelineCase, StoreCase, action, mail
 from mailroom import cli, config, mailbox, sources, store, ui
 from mailroom.sources import account_on
 
-REAL_GET = sources.get   # StoreCase ho v testech nahrazuje
+REAL_GET = sources.get   # StoreCase replaces it in tests
 
 
 class AccountSwitch(StoreCase):
@@ -51,14 +51,14 @@ class AccountSwitch(StoreCase):
         cfg = config.load_config()
         self.assertEqual((cfg["accounts_off"], cfg["model"], cfg["reader"]), (["Gmail"], "mine", "Me"))
         self.assertEqual(config.config_file().stat().st_mode & 0o777, 0o600)
-        self.assertIsNone(store.get_meta(self.db, "mail_state"))   # agent se podívá znovu
+        self.assertIsNone(store.get_meta(self.db, "mail_state"))   # the agent looks again
         after = ui.state({**self.cfg, "accounts_off": cfg["accounts_off"]})
         self.assertEqual([a["text"] for a in after["actions"]], ["Deploy"])
         self.assertEqual(after["waiting"], [])
         self.assertEqual(after["accounts"], [{"name": "Gmail", "on": False}, {"name": "Home", "on": True},
                                              {"name": "Work", "on": True}])
 
-        ui.set_account(self.cfg, "gmail", True)   # zapnout jde i jinou velikostí písmen
+        ui.set_account(self.cfg, "gmail", True)   # enabling works with different letter case too
         self.assertEqual(config.load_config()["accounts_off"], [])
 
     def test_turning_on_an_account_the_old_filter_kept_out_moves_the_filter_into_the_list(self):
@@ -76,7 +76,7 @@ class AccountSwitch(StoreCase):
         config.config_file().write_text(json.dumps({"account_filter": "eli"}))
         self.save([mail(1, account="ELI")])
         with self.assertRaises(SystemExit):
-            ui.set_account(config.load_config(), "ELI", False)   # jinak by se zapnul Gmail, o kterém UI neví
+            ui.set_account(config.load_config(), "ELI", False)   # else Gmail, unknown to the UI, gets enabled
         self.assertEqual(config.load_config()["account_filter"], "eli")
 
     def test_cli_takes_only_a_sane_account_name(self):

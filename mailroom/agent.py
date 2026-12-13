@@ -1,6 +1,6 @@
-"""Agent na pozadí (launchd): instalace, spuštění, zastavení.
+"""Background agent (launchd): install, start, stop.
 
-Agent je jediný, kdo má Plný přístup k disku, a tedy jediný, kdo smí číst Mail.
+The agent is the only one with Full Disk Access, and so the only one allowed to read Mail.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from . import config
 LABEL = "dev.mailroom.agent"
 PLIST = Path.home() / "Library" / "LaunchAgents" / f"{LABEL}.plist"
 LOG_FILE = Path.home() / "Library" / "Logs" / "mailroom.log"
-LAUNCHCTL = "/bin/launchctl"  # plná cesta: PATH agenta nesmí rozhodovat, co se spustí
+LAUNCHCTL = "/bin/launchctl"  # full path: the agent's PATH must not decide what runs
 
 
 def _domain() -> str:
@@ -36,14 +36,14 @@ def running() -> bool:
 
 
 def install(cfg: dict) -> None:
-    """Naplánuje běhy podle `schedule` v konfiguraci."""
+    """Schedules runs per `schedule` in the config."""
     s = cfg["schedule"]
     plist = {
         "Label": LABEL,
         "ProgramArguments": [sys.executable, str(config.ENTRY_POINT)],
         "StandardOutPath": str(LOG_FILE),
         "StandardErrorPath": str(LOG_FILE),
-        "Umask": 0o077,  # log i vše, co agent založí, jen pro vlastníka
+        "Umask": 0o077,  # log and everything the agent creates: owner only
     }
     if s.get("every_minutes"):
         plist["StartInterval"] = int(s["every_minutes"] * 60)
@@ -71,18 +71,18 @@ def uninstall(quiet: bool = False) -> None:
 
 
 def start() -> None:
-    """Obnoví plánování (plist zůstává z instalace)."""
-    if not installed():  # instalace musí proběhnout Pythonem, který má přístup k disku
+    """Resumes scheduling (plist stays from install)."""
+    if not installed():  # install must run under the Python that has disk access
         raise SystemExit("Agent není nainstalovaný – spusťte v terminálu: mailroom.py --install")
     if not running():
         subprocess.run([LAUNCHCTL, "bootstrap", _domain(), str(PLIST)], check=True)
 
 
 def stop() -> None:
-    """Pozastaví plánování; plist zůstává."""
+    """Pauses scheduling; plist stays."""
     subprocess.run([LAUNCHCTL, "bootout", _service()], check=False, capture_output=True)
 
 
 def kickstart() -> None:
-    """Spustí běh agenta hned (má přístup k Mailu, který UI nemá)."""
+    """Runs the agent now (it has Mail access, which the UI lacks)."""
     subprocess.run([LAUNCHCTL, "kickstart", _service()], capture_output=True)

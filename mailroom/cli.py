@@ -1,32 +1,32 @@
-"""Příkazová řádka.
+"""Command line.
 
-    mailroom.py                # nové zprávy od posledního běhu
-    mailroom.py --hours 48     # znovu shrnout pevné okno
-    mailroom.py --dry-run      # jen vypsat, co by šlo modelu
-    mailroom.py --list-folders # účty a složky, které Mail zná
-    mailroom.py --install      # naplánovat přes launchd (--uninstall ruší)
+    mailroom.py                # new messages since the last run
+    mailroom.py --hours 48     # re-summarise a fixed window
+    mailroom.py --dry-run      # only print what would go to the model
+    mailroom.py --list-folders # accounts and folders Mail knows
+    mailroom.py --install      # schedule via launchd (--uninstall removes it)
 
-Příkazy pro UI (výsledek je JSON na výstupu):
+Commands for the UI (the result is JSON on stdout):
 
-    items                          stav: úkoly, pozvánky, čekání, schůzky, zdraví
-    done | reopen | dismiss ID     stav úkolu, pozvánky nebo slibu;  undo ID = vzít poslední změnu zpět
-    keep ID                        otevřený úkol ještě platí (ruší značku „odpovězeno“)
-    unwait ID / rewait ID          už na odpověď nečekám / vzít to zpět
-    snooze ID KDY                  odložit úkol: 2026-12-14 | 2026-12-14T15:00 | thread (do další zprávy vlákna)
-    wake ID                        vzbudit odložený úkol hned
-    due ID DATUM                   termín úkolu ručně (2026-12-14, none = zrušit)
-    task ID                        z důležité zprávy nebo FYI udělat úkol
-    people / person ID|ADRESA      lidé, se kterými si píšu / vše, co mám s jedním z nich
-    meeting KLÍČ                   příprava na schůzku: účastníci, co s kým visí, společná vlákna
-    suggest decline KLÍČ           navržené pravidlo už nenabízet
-    review                         zapsat týdenní přehled hned
-    draft ID / followup ID         koncept odpovědi / připomínky
-    catchup ID [force] [waiting]   shrnutí celého vlákna položky (waiting = ID je čekání)
-    rule mute|fyi|high ID          pravidlo z položky;  rule remove ID_PRAVIDLA
-    accounts                       účty a jestli se čtou
-    account on|off NÁZEV           zapnout / vypnout čtení účtu (vypnutý nejde modelu vůbec)
+    items                          state: tasks, invitations, waiting, meetings, health
+    done | reopen | dismiss ID     status of a task, invitation or promise;  undo ID = revert the last change
+    keep ID                        the open task still stands (clears the "replied" mark)
+    unwait ID / rewait ID          no longer waiting for a reply / revert that
+    snooze ID WHEN                 snooze a task: 2026-12-14 | 2026-12-14T15:00 | thread (until the next message)
+    wake ID                        wake a snoozed task now
+    due ID DATE                    set a task's due date by hand (2026-12-14, none = clear)
+    task ID                        turn an important message or FYI into a task
+    people / person ID|ADDRESS     people I correspond with / everything I have with one of them
+    meeting KEY                    meeting prep: attendees, what is pending with whom, shared threads
+    suggest decline KEY            stop offering a suggested rule
+    review                         write the weekly review now
+    draft ID / followup ID         reply draft / follow-up draft
+    catchup ID [force] [waiting]   summary of the item's whole thread (waiting = ID is a waiting entry)
+    rule mute|fyi|high ID          rule from an item;  rule remove RULE_ID
+    accounts                       accounts and whether they are read
+    account on|off NAME            turn reading an account on / off (an off account never reaches the model)
     agent start|stop, ollama start|stop|unload
-    restore [YYYY-MM-DD]           vrátit databázi ze zálohy (bez data z nejnovější)
+    restore [YYYY-MM-DD]           restore the database from a backup (no date = the newest)
 """
 
 from __future__ import annotations
@@ -49,7 +49,7 @@ COMMANDS = ["run", "items", "done", "reopen", "dismiss", "undo", "keep", "unwait
 
 
 def main() -> None:
-    os.umask(0o077)  # databáze, zálohy, poznámky i log obsahují text pošty: jen pro vlastníka
+    os.umask(0o077)  # database, backups, notes and log hold mail text: owner only
     parser = _parser()
     args = parser.parse_args()
     if args.command != "run" and (args.install or args.uninstall or args.list_folders or args.dry_run or args.hours):
@@ -58,7 +58,7 @@ def main() -> None:
     try:
         cfg = config.load_config()
     except SystemExit as e:
-        if scheduled:  # agent by jinak mlčky stál
+        if scheduled:  # otherwise the agent would silently stall
             _failed(config.DEFAULT_CONFIG, e)
         raise
     _link_entry_point()
@@ -108,18 +108,18 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def _link_entry_point() -> None:
-    """Udržuje ~/.config/mailroom/mailroom.py → spouštěč v repozitáři (stálá cesta pro Raycast)."""
+    """Keeps ~/.config/mailroom/mailroom.py → the launcher in the repo (stable path for Raycast)."""
     link = config.script_link()
     if not link.is_symlink() or link.resolve() != config.ENTRY_POINT:
         try:
             link.unlink(missing_ok=True)
             link.symlink_to(config.ENTRY_POINT)
         except FileExistsError:
-            pass  # jiný běh ho právě vytvořil
+            pass  # another run just created it
 
 
 def _run(cfg: dict, hours: float | None, dry_run: bool) -> None:
-    """Běh; chybu si zapamatuje úložiště (ukáže ji UI) a ohlásí notifikace."""
+    """Run; the store remembers an error (the UI shows it) and a notification reports it."""
     try:
         pipeline.run(cfg, hours, dry_run)
     except BaseException as e:
@@ -130,7 +130,7 @@ def _run(cfg: dict, hours: float | None, dry_run: bool) -> None:
 
 
 def _failed(cfg: dict, error: BaseException) -> None:
-    """Zapíše chybu běhu pro UI a upozorní na ni – jednou, ne při každém dalším pokusu."""
+    """Records the run error for the UI and notifies about it – once, not on every further attempt."""
     message, previous = error_line(error, 200), None
     try:
         with store.opened() as db, db:
@@ -143,7 +143,7 @@ def _failed(cfg: dict, error: BaseException) -> None:
 
 
 def _command(cfg: dict, command: str, rest: list[str]):
-    """Příkaz z UI; co vrátí, vypíše se jako JSON."""
+    """Command from the UI; whatever it returns is printed as JSON."""
     if command == "items":
         return ui.state(cfg)
     if command in ("agent", "ollama"):
@@ -157,7 +157,7 @@ def _command(cfg: dict, command: str, rest: list[str]):
         with store.opened() as db:
             names = ui.account_names(cfg, db)
         try:
-            names |= set(mailbox.accounts(cfg))  # z Terminálu s přístupem k Mailu i účty, které agent ještě neviděl
+            names |= set(mailbox.accounts(cfg))  # from Terminal with Mail access: also accounts the agent hasn't seen
         except (SystemExit, sqlite3.Error):
             pass
         return ui.accounts(cfg, names)
@@ -214,7 +214,7 @@ def _command(cfg: dict, command: str, rest: list[str]):
 
 
 def _account_name(name: str) -> bool:
-    """Název účtu, jak ho ukazuje Mail: jeden řádek rozumné délky."""
+    """Account name as Mail shows it: one line of sane length."""
     return 0 < len(name) <= 200 and name.isprintable() and name.strip() == name
 
 

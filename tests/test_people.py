@@ -1,12 +1,12 @@
-"""Jména a oslovení."""
+"""Names and greetings."""
 import unittest
 
-import helpers  # noqa: F401 – přidá kořen repozitáře na cestu
+import helpers  # noqa: F401 – adds the repo root to the path
 from mailroom import people
 
 
 def P(*names):
-    """Lidé jako (jméno, adresa); adresa se odvodí ze jména."""
+    """People as (name, address); the address is derived from the name."""
     return [(n, people.fold(n).replace(",", "").replace(" ", ".") + "@x") for n in names]
 
 

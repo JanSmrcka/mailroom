@@ -1,4 +1,4 @@
-"""Co se zavírá samo: odpověď, vlaječka, pozvánka, čekání."""
+"""What closes by itself: reply, flag, invitation, waiting."""
 import datetime as dt
 import unittest
 
@@ -15,7 +15,7 @@ class Tracking(StoreCase):
         self.assertEqual(self.items("status, replied_at IS NOT NULL"), [("open", 1), ("open", 0)])
         notes.export_day(self.db, self.cfg, TODAY)
         self.assertIn("- [ ] Answer Alice — *Alice* · [mail](message://%3C1%40x%3E) · 💬 replied ^ms1", self.note())
-        ui.set_status(self.cfg, 1, "open")                    # „ještě není hotovo“: značka pryč a už se nevrátí
+        ui.set_status(self.cfg, 1, "open")                    # "not done yet": the mark is gone and does not come back
         later = mail(4, conversation=7, sent=True, minutes=90)
         self.assertEqual(tracking.mark_replied(self.db, [later]), set())
         self.assertEqual(self.items("status, replied_at, closed_by", "id = 1"), [("open", None, "user")])
@@ -28,11 +28,11 @@ class Tracking(StoreCase):
         self.assertEqual(tracking.close_invites(self.db, [accepted], NOW), {TODAY})
         self.assertEqual(self.items("text, status, closed_by", "kind = 'invite'"),
                          [("Planning", "done", "reply"), ("Review", "open", None), ("Offsite", "open", None)])
-        tracking.close_invites(self.db, [], NOW + dt.timedelta(days=2))          # schůzka mezitím proběhla
+        tracking.close_invites(self.db, [], NOW + dt.timedelta(days=2))          # the meeting took place meanwhile
         self.assertEqual(self.items("status, closed_by", "text = 'Review'"), [("done", "expired")])
         cancel = {"method": "CANCEL", "start": None, "attendees": 0}
         self.save([mail(4, conversation=4, subject="Canceled: Offsite", invite=cancel, address="mallory@x")])
-        self.assertEqual(self.items("status", "text = 'Offsite'"), [("open",)])   # ruší někdo jiný → nic
+        self.assertEqual(self.items("status", "text = 'Offsite'"), [("open",)])   # someone else cancels → nothing
         self.save([mail(5, conversation=5, subject="Zrušeno: Offsite", invite=cancel, minutes=30)])
         self.assertEqual(self.items("status, closed_by", "text = 'Offsite' AND kind = 'invite'"),
                          [("done", "cancelled")])
@@ -44,14 +44,14 @@ class Tracking(StoreCase):
                         people={"from": [], "to": [("Alice", "alice@x")], "cc": []})
         tracking.close_invites(self.db, [to_alice], NOW)
         self.assertEqual(self.items("message_id, status", "kind = 'invite'"), [(1, "done"), (2, "open")])
-        ui.set_status(self.cfg, 1, "open")                    # ručně vrácená pozvánka zůstává otevřená
+        ui.set_status(self.cfg, 1, "open")                    # a manually reopened invitation stays open
         tracking.close_invites(self.db, [to_alice], NOW + dt.timedelta(days=30))
         self.assertEqual(self.items("message_id, status", "kind = 'invite'"), [(1, "open"), (2, "done")])
 
     def test_cancellation_closes_the_older_invitation_not_the_new_one(self):
         cancel = {"method": "CANCEL", "start": None, "attendees": 0}
         self.save([invitation(1, minutes=0), mail(2, conversation=2, subject="Canceled: Planning", invite=cancel, minutes=10),
-                   invitation(3, start="2026-12-11 14:00", minutes=20)])              # zrušeno a pozváno znovu
+                   invitation(3, start="2026-12-11 14:00", minutes=20)])              # canceled and invited again
         self.assertEqual(self.items("message_id, due, status, closed_by", "kind = 'invite'"),
                          [(1, "2026-12-10 09:30", "done", "cancelled"), (3, "2026-12-11 14:00", "open", None)])
         ui.set_status(self.cfg, self.items("id", "message_id = 1 AND kind = 'invite'")[0][0], "open")
@@ -61,7 +61,7 @@ class Tracking(StoreCase):
     def test_forged_cancellation_does_not_close_an_invitation_with_a_uid(self):
         self.save([invitation(1, subject="Board", uid="evt-1@corp")])
         forged = {"method": "CANCEL", "start": None, "attendees": 0, "uid": None}
-        self.save([mail(2, conversation=1, subject="Canceled: Board", invite=forged, minutes=5)])   # From i vlákno sedí
+        self.save([mail(2, conversation=1, subject="Canceled: Board", invite=forged, minutes=5)])   # From, thread match
         self.save([mail(3, conversation=1, subject="Canceled: Board", invite={**forged, "uid": "guess"}, minutes=6)])
         self.save([mail(4, conversation=1, subject="Canceled: Board", invite={**forged, "uid": "evt-1@corp"},
                         suspect=True, minutes=7)])
@@ -99,19 +99,19 @@ class Tracking(StoreCase):
                          [("Reply to Alice", "flag"), ("Plain task", None),
                           ("Follow up: Budget", "flag"), ("Follow up: Newsletter", "flag")])
         self.assertEqual(tracking.close_unflagged(self.db, self.cfg, NOW), set())
-        with self.db:                                         # minulý běh je viděl s vlaječkou
+        with self.db:                                         # the last run saw them flagged
             self.db.execute("INSERT OR REPLACE INTO meta VALUES ('flagged', '[1, 2, 3]')")
         flags.update({2: False})
-        del flags[3]                                          # zprávu 3 index zrovna nezná: nic nezavírat
+        del flags[3]                                          # index lacks message 3 now: close nothing
         self.assertEqual(tracking.close_unflagged(self.db, self.cfg, NOW), {TODAY})
         self.assertEqual(self.items("message_id, status, closed_by", "kind = 'action'"),
                          [(2, "done", "unflag"), (4, "open", None), (1, "open", None), (3, "open", None)])
-        # první běh se staršími zprávami s vlaječkou: jedna na vlákno, ne ty, co úkol mají nebo se zpracují tak jako tak
+        # first run with older flagged messages: one per thread, not those that have a task or get processed anyway
         old = [mail(10, conversation=50, flagged=True, minutes=-9), mail(11, conversation=50, flagged=True, minutes=-5),
                mail(12, conversation=1, flagged=True), mail(4, conversation=4, flagged=True),
                mail(13, conversation=60, flagged=True), mail(14, conversation=70, flagged=True)]
         self.assertEqual([m["id"] for m in tracking.pick_flagged(self.db, old, skip={14})], [13, 11])
-        self.save([mail(2, conversation=2, flagged=True)])    # znovu shrnutá: úkol už má, nový nevzniká
+        self.save([mail(2, conversation=2, flagged=True)])    # summarized again: it already has a task, no new one
         self.assertEqual(len(self.items("id", "kind = 'action' AND message_id = 2")), 1)
 
     def test_task_i_put_back_after_removing_the_flag_stays_and_snooze_does_not_hide_flags(self):
@@ -120,15 +120,15 @@ class Tracking(StoreCase):
         self.save([first])
         with self.db:
             tracking.remember_flagged(self.db, self.cfg, [first])
-        self.assertEqual(tracking.close_unflagged(self.db, self.cfg, NOW), {TODAY})      # vlaječka sundána
+        self.assertEqual(tracking.close_unflagged(self.db, self.cfg, NOW), {TODAY})      # flag removed
         with self.db:
             tracking.remember_flagged(self.db, self.cfg, [])
-        ui.set_status(self.cfg, 1, "open")                    # vrátil jsem si ho: další běh ho nezavře
+        ui.set_status(self.cfg, 1, "open")                    # I reopened it: the next run does not close it
         self.assertEqual(tracking.close_unflagged(self.db, self.cfg, NOW), set())
         ui.snooze(self.cfg, 1, "2027-01-15")
-        tracking.reopen_flagged(self.db, [other], NOW)        # nová vlaječka ve vlákně budí odložený úkol
+        tracking.reopen_flagged(self.db, [other], NOW)        # a new flag in the thread wakes the snoozed task
         self.assertEqual([r["text"] for r in tracking.wake(self.db, NOW)], ["Follow up: Lease"])
-        with self.db:                                         # zavřený úkol si odklad nenese dál
+        with self.db:                                         # a closed task does not carry the snooze on
             self.db.execute("UPDATE items SET snoozed_until = 'thread'")
             store.close_item(self.db, 1, "unflag", NOW)
         self.assertEqual(self.items("status, snoozed_until"), [("done", None)])
@@ -140,10 +140,10 @@ class Tracking(StoreCase):
         with self.db:
             tracking.remember_flagged(self.db, self.cfg, [first])
             self.db.execute("UPDATE items SET status = 'done', closed_by = 'unflag'")
-            tracking.remember_flagged(self.db, self.cfg, [])              # vlaječka sundána
+            tracking.remember_flagged(self.db, self.cfg, [])              # flag removed
         self.assertEqual(tracking.reopen_flagged(self.db, [first], NOW), {TODAY})
         self.assertEqual(self.items("status, closed_by", "kind = 'action'"), [("open", None)])
-        # vlákno už úkol z vlaječky mělo a je hotový: nově označená zpráva dostane nový
+        # the thread already had a flag task and it is done: a newly flagged message gets a new one
         with self.db:
             self.db.execute("UPDATE items SET status = 'done', closed_by = 'user'")
             tracking.remember_flagged(self.db, self.cfg, [first])

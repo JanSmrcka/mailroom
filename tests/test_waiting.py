@@ -1,4 +1,4 @@
-"""Čekání na odpověď: kdy končí a kdy o sobě dá vědět."""
+"""Waiting for a reply: when it ends and when it speaks up."""
 import unittest
 
 from helpers import NOW, StoreCase, mail
@@ -14,7 +14,7 @@ class Waiting(StoreCase):
         self.patch(llm, "chat", lambda cfg, system, user, schema=None: self.judged.append(user) or self.verdict)
 
     def ask(self):
-        """Odeslaná otázka na Boba, na kterou se čeká."""
+        """A sent question to Bob that is awaiting a reply."""
         asked = mail(5, conversation=9, sent=True)
         self.save([asked], waiting_for=[{"email": 1, "who": "Bob Brown", "what": "Confirm the date"}])
         self.thread.append(asked)
@@ -32,7 +32,7 @@ class Waiting(StoreCase):
                        {"email": 1, "who": "Carol White", "what": "Approve the plan"},
                        {"email": 1, "who": "The vendor team", "what": "not a recipient"}]
         self.save([asked], waiting_for=waiting_for)
-        self.save([asked], waiting_for=waiting_for)          # znovu shrnuto: nezdvojí se
+        self.save([asked], waiting_for=waiting_for)          # summarized again: not duplicated
         self.thread.append(asked)
         self.reply(6, 30, "Not mine.", sender="Dave Other", address="dave@x")
         self.reply(7, 60, "Yes, the 15th.")
@@ -46,10 +46,10 @@ class Waiting(StoreCase):
         self.ask()
         self.reply(6, 60, "I will look into it.")
         self.verdict = '{"answered": false}'
-        for _ in range(2):                                              # táž zpráva se neposuzuje dvakrát
+        for _ in range(2):                                              # the same message is not judged twice
             waiting.update(self.db, self.cfg)
         self.assertEqual((self.rows(), len(self.judged)), ([("open", 1)], 1))
-        self.reply(7, 120, "Approved, go ahead.")                       # dvě nové zprávy: posuzují se spolu
+        self.reply(7, 120, "Approved, go ahead.")                       # two new messages: judged together
         self.reply(8, 122, "BTW are you coming to lunch?")
         self.verdict = '```json\n{"answered": true}\n```'
         waiting.update(self.db, self.cfg)
@@ -60,12 +60,12 @@ class Waiting(StoreCase):
         self.ask()
         self.reply(6, 60, "Automatic: I am away.", subject="Automatic reply: Deploy")
         waiting.update(self.db, self.cfg)
-        self.assertEqual((self.rows(), self.judged), ([("open", 0)], []))            # automatická odpověď
+        self.assertEqual((self.rows(), self.judged), ([("open", 0)], []))            # auto-reply
         self.reply(7, 90, "Approved.")
         self.verdict = "I think so"
         waiting.update(self.db, self.cfg)
-        self.assertEqual(self.rows("status, judged_at"), [("open", None)])           # nesrozumitelný verdikt: příště znovu
-        waiting.update(self.db, self.cfg, judge=False)                               # model má pauzu
+        self.assertEqual(self.rows("status, judged_at"), [("open", None)])           # unclear verdict: retry
+        waiting.update(self.db, self.cfg, judge=False)                               # model is paused
         self.assertEqual(len(self.judged), 1)
         self.patch(llm, "chat", lambda *a, **k: (_ for _ in ()).throw(SystemExit("Ollama neodpovídá")))
         waiting.update(self.db, self.cfg)
@@ -93,7 +93,7 @@ class Waiting(StoreCase):
                    self.notified.append((title, text)))
         for _ in range(3):
             notifications.notify_waiting(self.cfg, waiting.nudge(self.db, self.cfg, NOW, 4), NOW)
-        self.assertEqual(len(self.notified), 6)                                      # 4 + 2, žádné se neztratilo
+        self.assertEqual(len(self.notified), 6)                                      # 4 + 2, none lost
         self.assertEqual(self.notified[0][0], "No reply for 5 d · Bob Brown")
         self.assertTrue(urls[0].endswith("?context=%7B%22select%22%3A%20%22w6%22%7D"), urls[0])
 

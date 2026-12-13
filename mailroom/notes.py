@@ -1,7 +1,7 @@
-"""Poznámky v Obsidianu: jedna na den, generovaná z databáze; zaškrtnutí úkolů se čte zpět.
+"""Obsidian notes: one per day, generated from the database; task ticks are read back.
 
-Úkoly jsou ve formátu pluginu Tasks a nesou blokové ID ^ms<ID položky>, podle kterého se
-zaškrtnutí páruje.
+Tasks use the Tasks plugin format and carry a block ID ^ms<item ID>, by which
+ticks are matched.
 """
 
 from __future__ import annotations
@@ -22,27 +22,27 @@ NOTE_GLOB = "????-??-?? Mail summary.md"
 TASK_LINE = re.compile(r"(?m)^- \[([ xX])\] .*\^ms(\d+)\s*$")
 PRIORITY_ORDER = {"high": 0, "normal": 1, None: 1, "low": 2}
 PRIORITY_MARK = {"high": " ⏫", "low": " 🔽"}
-IMPORT_DAYS = 14  # jak staré poznámky se ještě čtou kvůli zaškrtnutí
+IMPORT_DAYS = 14  # how old notes are still read for ticks
 
 
 def md(text) -> str:
-    """Jednořádkový text bezpečný pro Obsidian: žádné nechtěné #tagy, odkazy (ani holé URL
-    v předmětu nebo jménu odesílatele), obrázky ani HTML."""
+    """One-line text safe for Obsidian: no unwanted #tags, links (not even bare URLs
+    in the subject or sender name), images or HTML."""
     return md_text(text).replace("%%", r"\%\%")
 
 
 def write_note(path: Path, text: str) -> None:
-    """Zapíše poznámku najednou (přes dočasný soubor). Dočasný soubor má náhodné jméno a vzniká
-    výhradně nový: složka s poznámkami může patřit synchronizaci nebo jiným lidem a podstrčený
-    symlink by jinak agenta s Full Disk Access přiměl přepsat soubor kdekoli jinde."""
+    """Writes the note at once (via a temp file). The temp file has a random name and is always created
+    new: the notes folder may belong to a sync tool or other people, and a planted symlink
+    would otherwise make the agent with Full Disk Access overwrite a file anywhere else."""
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
     try:
         umask = os.umask(0)
         os.umask(umask)
-        os.fchmod(fd, 0o666 & ~umask)  # práva jako u běžně zapsaného souboru (sdílený vault), ne 0600
+        os.fchmod(fd, 0o666 & ~umask)  # permissions like a normally written file (shared vault), not 0600
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(text.rstrip("\n") + "\n")
-        os.replace(tmp, path)  # přejmenování symlink v cíli nenásleduje, nahradí ho
+        os.replace(tmp, path)  # rename does not follow a symlink at the target, it replaces it
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise
@@ -62,8 +62,8 @@ def latest_note(cfg: dict) -> Path | None:
 
 
 def import_notes(db: sqlite3.Connection, cfg: dict) -> None:
-    """Převezme zaškrtnutí úkolů udělaná ručně v Obsidianu: z poznámek za posledních 14 dní
-    a ze starších, ve kterých ještě visí otevřený úkol."""
+    """Picks up task ticks made by hand in Obsidian: from notes of the last 14 days
+    and from older ones that still hold an open task."""
     first = f"{dt.date.today() - dt.timedelta(days=IMPORT_DAYS)}"
     days = {r[0] for r in db.execute(
         "SELECT DISTINCT substr(r.at, 1, 10) FROM items i JOIN runs r ON r.id = i.run_id "
@@ -73,9 +73,9 @@ def import_notes(db: sqlite3.Connection, cfg: dict) -> None:
 
 
 def _import_note(db: sqlite3.Connection, cfg: dict, day: str) -> None:
-    """Zaškrtnutí z poznámky jednoho dne. Změnu udělal uživatel, když se řádek liší od toho, co
-    jsme do poznámky naposledy zapsali (items.noted) – ne když se liší od databáze. Zastaralá
-    poznámka (nešla zapsat, obnova ze zálohy) tak nepřepíše, co mezitím ví databáze."""
+    """Ticks from one day's note. The user made a change when the line differs from what
+    we last wrote into the note (items.noted) – not when it differs from the database. A stale
+    note (could not be written, restored from backup) thus does not overwrite what the database knows since."""
     try:
         text = note_path(cfg, day).read_text(encoding="utf-8")
     except OSError:
@@ -96,13 +96,13 @@ def _import_note(db: sqlite3.Connection, cfg: dict, day: str) -> None:
                            (ticked, now, ticked, now, int(item_id)))
                 if ticked == "open":
                     feedback.forget(db, int(item_id))
-                elif row["origin"] != "user":  # úkol, který jste si udělali sami, o modelu nic neříká
+                elif row["origin"] != "user":  # a task you made yourself says nothing about the model
                     feedback.record(db, int(item_id), "action")
 
 
 def export_day(db: sqlite3.Connection, cfg: dict, day: str) -> Path | None:
-    """Přegeneruje poznámku dne z úložiště: jeden blok na běh. Den bez obsahu poznámku nemá.
-    Nejdřív převezme zaškrtnutí, která v poznámce od minula přibyla – jinak by je přepsal."""
+    """Regenerates the day's note from the store: one block per run. A day without content has no note.
+    First picks up ticks added to the note since last time – otherwise it would overwrite them."""
     _import_note(db, cfg, day)
     path = note_path(cfg, day)
     runs = db.execute("SELECT * FROM runs WHERE substr(at, 1, 10) = ? ORDER BY at", (day,)).fetchall()
@@ -122,14 +122,14 @@ def export_day(db: sqlite3.Connection, cfg: dict, day: str) -> Path | None:
     text = _front_matter(cfg, day, total, runs[-1]["model"]) + "".join(blocks)
     path.parent.mkdir(parents=True, exist_ok=True)
     write_note(path, text)
-    with db:  # co je teď v poznámce zaškrtnuté – proti tomu se pozná ruční změna
+    with db:  # what is ticked in the note now – a manual change is detected against this
         db.execute("UPDATE items SET noted = CASE status WHEN 'done' THEN 'done' ELSE 'open' END "
                    f"WHERE kind IN {CLOSABLE} AND status != 'dismissed' "
                    "AND run_id IN (SELECT id FROM runs WHERE substr(at, 1, 10) = ?)", (day,))
     return path
 
 
-# ---- podoba poznámky --------------------------------------------------------
+# ---- note layout ------------------------------------------------------------
 
 def _front_matter(cfg: dict, day: str, total: int, model: str) -> str:
     daily = str(cfg["daily_note_link"] or "").replace("{date}", day)
@@ -149,7 +149,7 @@ def _front_matter(cfg: dict, day: str, total: int, model: str) -> str:
 
 
 def _run_block(db: sqlite3.Connection, cfg: dict, run, received: list, items: list) -> str:
-    """Jeden běh: nadpis s časem a sekce podle druhu položek."""
+    """One run: a heading with the time and sections by item kind."""
     def of(kind: str) -> list:
         return [i for i in items if i["kind"] == kind]
 
@@ -175,7 +175,7 @@ def _run_block(db: sqlite3.Connection, cfg: dict, run, received: list, items: li
 
 
 def _section(title: str, lines: list[str]) -> str:
-    """Sekce bloku; prázdná se nepíše."""
+    """Section of a block; an empty one is not written."""
     return f"### {title}\n\n" + "\n".join(lines) + "\n\n" if lines else ""
 
 
@@ -184,7 +184,7 @@ def _mail_link(row) -> str:
 
 
 def _source(item) -> str:
-    """Od koho položka je, s odkazem na e-mail."""
+    """Who the item is from, with a link to the e-mail."""
     return "" if item["sender"] is None else f" — *{md(item['sender'])}*" + _mail_link(item)
 
 
@@ -200,7 +200,7 @@ def _task_line(cfg: dict, item) -> str:
     if not cfg["tasks"]:
         return f"- {md(item['text'])}{_source(item)}"
     replied = " · 💬 replied" if item["status"] == "open" and item["replied_at"] else ""
-    if item["status"] == "open" and item["snoozed_until"]:  # ⏳ = „naplánováno“ v pluginu Tasks
+    if item["status"] == "open" and item["snoozed_until"]:  # ⏳ = "scheduled" in the Tasks plugin
         until = item["snoozed_until"]
         replied += " · 💤 until the thread moves" if until == "thread" else f" ⏳ {until[:10]}"
     return (f"{_checkbox(item)} {md(item['text'])}{_source(item)}{replied}"

@@ -1,4 +1,4 @@
-"""Co běh najde v Mailu: které zprávy jsou nové a mají jít modelu."""
+"""What a run finds in Mail: which messages are new and should go to the model."""
 
 from __future__ import annotations
 
@@ -8,42 +8,42 @@ from dataclasses import dataclass
 
 from . import mailbox, notifications, store, tracking
 
-SENT_DAYS = 14        # jak daleko zpět se čte odeslaná pošta (kontext, čekání na odpověď)
-FLAG_DAYS = 60        # jak staré zprávy s vlaječkou se ještě berou jako úkol
-FIRST_RUN_HOURS = 24  # první běh: starší pošta se bere jako vyřízená
-CATCHUP_DAYS = 30     # po dlouhé pauze se dohání nejvýš tolik dní; starší pošta se přeskočí
-OVERLAP = dt.timedelta(hours=1)  # o kolik se okno po pauze překrývá s minulým během
-PATIENCE = dt.timedelta(minutes=30)  # jak dlouho čekat na soubor zprávy, kterou index už zná
+SENT_DAYS = 14        # how far back sent mail is read (context, waiting for a reply)
+FLAG_DAYS = 60        # how old flagged messages still count as tasks
+FIRST_RUN_HOURS = 24  # first run: older mail counts as handled
+CATCHUP_DAYS = 30     # after a long pause, catch up at most this many days; older mail is skipped
+OVERLAP = dt.timedelta(hours=1)  # how much the window after a pause overlaps the previous run
+PATIENCE = dt.timedelta(minutes=30)  # how long to wait for the file of a message the index already knows
 
 
 @dataclass
 class Intake:
-    """Co běh našel v Mailu."""
-    since: dt.datetime        # od kdy se bere pošta jako nová
-    window: list[dict]        # všechny přijaté zprávy v prohledaném okně
-    messages: list[dict]      # z nich nové (ještě neshrnuté)
-    sent_window: list[dict]   # odeslané za SENT_DAYS
-    sent_new: list[dict]      # z nich nové od posledního běhu (sliby, odpovědi)
-    sent: list[dict]          # odeslané, které jdou modelu: nové + kontext k novým zprávám
-    flagged: list[dict]       # zprávy s vlaječkou za FLAG_DAYS
-    flag_new: list[dict]      # z nich ty, které ještě potřebují úkol
+    """What the run found in Mail."""
+    since: dt.datetime        # since when mail counts as new
+    window: list[dict]        # all received messages in the searched window
+    messages: list[dict]      # the new ones among them (not summarised yet)
+    sent_window: list[dict]   # sent within SENT_DAYS
+    sent_new: list[dict]      # the ones among them new since the last run (promises, replies)
+    sent: list[dict]          # sent ones that go to the model: new + context for new messages
+    flagged: list[dict]       # flagged messages within FLAG_DAYS
+    flag_new: list[dict]      # the ones among them that still need a task
     flag_since: dt.datetime
-    batch: list[dict]         # co jde modelu, nejnovější první
-    rowid: int                # kam až Mail došel s ukládáním zpráv, když se běh díval
-    state: str = ""           # otisk stavu Mailu v tu chvíli (viz mailbox.signature)
-    epoch: dt.datetime | None = None   # od kdy pošta do přehledu patří (první běh); starší je vyřízená
-    pending: bool = False     # index zná novou zprávu, jejíž soubor Mail ještě nestáhl
+    batch: list[dict]         # what goes to the model, newest first
+    rowid: int                # how far Mail had got with saving messages when the run looked
+    state: str = ""           # fingerprint of Mail's state at that moment (see mailbox.signature)
+    epoch: dt.datetime | None = None   # since when mail belongs in the overview (first run); older mail is handled
+    pending: bool = False     # the index knows a new message whose file Mail has not downloaded yet
 
 
 def collect(db: sqlite3.Connection, cfg: dict, now: dt.datetime, hours: float | None,
             readonly: bool = False) -> Intake:
-    """Vybere z Mailu, co je potřeba zpracovat.
+    """Picks from Mail what needs processing.
 
-    Nová je zpráva, kterou databáze ještě nezná. Pozná se podle Message-ID (a směru: přijatá /
-    odeslaná), takže přesun do jiné složky ani přestavba indexu Mailu nic nezdvojí; ID z indexu
-    rozhoduje jen u zpráv bez Message-ID. Okno, ve kterém se hledá, sahá `lookback_hours` zpět
-    a po delší pauze až k minulému běhu; pošta z doby před prvním během se nebere nikdy.
-    --hours a první běh jdou podle času. `readonly` = nic nezapisovat (--dry-run)."""
+    A message is new when the database does not know it yet. It is recognised by Message-ID (and direction:
+    received / sent), so a move to another folder or a rebuild of Mail's index duplicates nothing; the index ID
+    decides only for messages without a Message-ID. The search window reaches `lookback_hours` back
+    and, after a longer pause, up to the previous run; mail from before the first run is never taken.
+    --hours and the first run go by time. `readonly` = write nothing (--dry-run)."""
     lookback = now - dt.timedelta(hours=cfg["lookback_hours"])
     state, rowid = mailbox.signature(cfg), mailbox.newest_rowid(cfg)
     last_run = store.get_meta(db, "last_run")
@@ -65,14 +65,14 @@ def collect(db: sqlite3.Connection, cfg: dict, now: dt.datetime, hours: float | 
     if not readonly:
         store.rekey(db, window + sent_window + flagged)
 
-    # Známá je zpráva se stejným Message-ID, směrem i časem přijetí. Jiný čas = jiná zpráva, která si
-    # Message-ID jen okopírovala (nesmí tím umlčet sebe ani převzít cizí místo).
+    # A known message has the same Message-ID, direction and receipt time. A different time = a different message that
+    # only copied the Message-ID (it must not silence itself with it, nor take over another message's place).
     stored: dict[tuple, set] = {}
     for link, sent, received in db.execute("SELECT link, sent, received FROM messages WHERE link != ''"):
-        stored.setdefault((link, sent), set()).add(store.instant(received))  # okamžik, ne zápis: pásmo se může změnit
+        stored.setdefault((link, sent), set()).add(store.instant(received))  # instant, not text: zone may change
     seen_links = {(r[0], r[1]) for r in db.execute("SELECT link, sent FROM seen WHERE link != ''")} - set(stored)
     by_id = {r[0] for r in db.execute("SELECT id FROM messages UNION SELECT id FROM seen")}
-    legacy = {r[0] for r in db.execute("SELECT id FROM seen WHERE link IS NULL")}  # z doby před Message-ID
+    legacy = {r[0] for r in db.execute("SELECT id FROM seen WHERE link IS NULL")}  # from before Message-ID
 
     def fresh(m: dict) -> bool:
         if by_time:
@@ -85,13 +85,13 @@ def collect(db: sqlite3.Connection, cfg: dict, now: dt.datetime, hours: float | 
         return m["received"].timestamp() not in stored.get(key, ()) and key not in seen_links
 
     messages = [m for m in window if fresh(m)]
-    # Odeslané: nové (na co čekám, na co jsem odpověděl) + cokoli ve vláknech nových zpráv (kontext)
+    # Sent: new ones (what I wait for, what I replied to) + anything in threads of new messages (context)
     threads = {m["conversation"] for m in messages}
     sent_new = [m for m in sent_window if fresh(m)]
     for m in sent_new:
-        m["new"] = True  # právě odeslaná, ne jen kontext k nové poště (sliby se berou jen z takové)
+        m["new"] = True  # just sent, not only context for new mail (promises are taken only from such)
     sent = [m for m in sent_window if m in sent_new or m["conversation"] in threads]
-    # Vlaječka v Mailu: starší zpráva bez úkolu se vrací do zpracování (při --hours ne)
+    # Flag in Mail: an older message without a task goes back to processing (not with --hours)
     flag_new = tracking.pick_flagged(db, flagged, {m["id"] for m in messages})
     batch = sorted(messages + sent + flag_new, key=lambda m: m["received"], reverse=True)
     return Intake(since, window, messages, sent_window, sent_new, sent, flagged, flag_new, flag_since, batch,
@@ -99,16 +99,16 @@ def collect(db: sqlite3.Connection, cfg: dict, now: dt.datetime, hours: float | 
 
 
 def _epoch(db: sqlite3.Connection) -> dt.datetime | None:
-    """Od kdy pošta do přehledu patří: začátek prvního běhu. Starší se při instalaci vzala jako
-    vyřízená a nesmí se shrnout ani později, když se okno hledání protáhne do minulosti."""
+    """Since when mail belongs in the overview: the start of the first run. Older mail was taken as handled
+    at install and must not be summarised later either, when the search window stretches into the past."""
     value = store.get_meta(db, "epoch") or db.execute("SELECT min(since) FROM runs").fetchone()[0]
     return dt.datetime.fromisoformat(value) if value else None
 
 
 def _backlog_start(db: sqlite3.Connection, cfg: dict, now: dt.datetime, last: dt.datetime | None,
                    epoch: dt.datetime | None) -> dt.datetime:
-    """Odkud dohánět: od minulého běhu (Mac byl vypnutý, běhy padaly) a od nejstarší zprávy,
-    kterou Mail od té doby uložil se zpožděním (byl zavřený nebo offline). Nejvýš CATCHUP_DAYS."""
+    """Where to catch up from: the previous run (the Mac was off, runs failed) and the oldest message
+    Mail has saved late since then (it was closed or offline). At most CATCHUP_DAYS."""
     if not last:
         return now
     limit = now - dt.timedelta(days=CATCHUP_DAYS)
@@ -124,9 +124,9 @@ def _backlog_start(db: sqlite3.Connection, cfg: dict, now: dt.datetime, last: dt
 
 
 def _waiting_for_files(db: sqlite3.Connection, missing: list[int], now: dt.datetime) -> bool:
-    """Index zná novou zprávu, ale Mail ještě nestáhl její soubor: stav Mailu se pak nepovažuje
-    za zpracovaný a příští běh se podívá znovu. Čeká se nejvýš PATIENCE – co se nestáhne do té
-    doby, vezme běh, až se soubor objeví a v Mailu se něco pohne."""
+    """The index knows a new message but Mail has not downloaded its file yet: Mail's state then does not count
+    as processed and the next run looks again. Waits at most PATIENCE – whatever is not downloaded by
+    then is picked up by a run once the file appears and something moves in Mail."""
     accepted = int(store.get_meta(db, "mail_rowid") or 0)
     since = store.get_meta(db, "missing_since")
     return any(r > accepted for r in missing) and not (since and now - dt.datetime.fromisoformat(since) > PATIENCE)

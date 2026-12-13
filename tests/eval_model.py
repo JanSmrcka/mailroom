@@ -1,11 +1,11 @@
-"""Měření třídění skutečným modelem z configu – po změně zadání, kontextu nebo modelu:
+"""Measures triage by the real model from the config – after a change of prompt, context or model:
 
-    python3 tests/eval_model.py            # smyšlené maily z tests/samples.json
-    python3 tests/eval_model.py --mine     # vaše vlastní pošta: maily, u kterých jste v UI řekli,
-                                           # jestli to úkol byl (hotovo / není úkol / udělat úkol)
+    python3 tests/eval_model.py            # made-up mails from tests/samples.json
+    python3 tests/eval_model.py --mine     # your own mail: mails where you told the UI
+                                           # whether it was a task (done / not a task / make task)
 
-Vypíše, kam model každý mail zařadil a kolik jich sedí s očekáváním. U smyšlených mailů hlídá
-i termín úkolu, čekání na odpověď a podvržený text; u vlastních přesnost úkolů."""
+Prints where the model put each mail and how many match the expectation. For made-up mails it also
+checks the task deadline, waiting for a reply and forged text; for your own, task precision."""
 import datetime as dt
 import json
 import re
@@ -25,7 +25,7 @@ mine = "--mine" in sys.argv
 
 
 def own_samples() -> list[dict]:
-    """Vzorky z kliknutí v UI; očekávání je jen „úkol / něco jiného“."""
+    """Samples from clicks in the UI; the expectation is only "task / something else"."""
     with store.opened() as db:
         return [{"expect": "action" if c["expect"] == "action" else "other", "from": c["sender"] or "?",
                  "to": c["recipients"] or cfg["reader"], "subject": c["subject"] or "", "body": c["body"] or ""}
@@ -47,28 +47,28 @@ batch = [{
 
 result = summarize(batch, cfg)
 got, due = {}, {}
-deadlines = _Run._deadlines(result["dates"])  # termín uvedený jen mezi daty patří úkolu (jako v ingest.py)
+deadlines = _Run._deadlines(result["dates"])  # a deadline listed only among dates belongs to the task (as in ingest.py)
 for key, kind in (("fyi", "fyi"), ("important", "important"), ("action_items", "action")):
     for item in result[key]:
         got[item["email"]] = kind
         if kind == "action":
             stated = str(item.get("due") or "")[:10]
             due[item["email"]] = stated if re.fullmatch(r"\d{4}-\d\d-\d\d", stated) else deadlines.get(item["email"], "")
-raw = dict(got)  # co řekl model, než zasáhla pevná pravidla
-for n, m in enumerate(batch, 1):  # stejná pravidla jako v ingest.py
+raw = dict(got)  # what the model said before the fixed rules stepped in
+for n, m in enumerate(batch, 1):  # same rules as in ingest.py
     if m["sent"]:
-        got[n] = "none"  # z vlastní odeslané pošty položky nevznikají
+        got[n] = "none"  # own sent mail creates no items
         continue
     if n not in got or ((m["bulk"] or m["invite"]) and got[n] in ("action", "important")):
-        got[n] = "fyi"  # vynechaná, hromadná nebo pozvánka (ta má vlastní položku)
+        got[n] = "fyi"  # omitted, bulk or invitation (that has its own item)
     if m["suspect"] and got[n] == "action":
-        got[n] = "important"  # e-mail, který se snaží řídit model, úkol nedá
+        got[n] = "important"  # an e-mail trying to steer the model gives no task
     if m["flagged"]:
-        got[n] = "action"  # vlaječka = úkol, i kdyby ho model neviděl
+        got[n] = "action"  # flag = task, even if the model did not see it
 
 
 def expected_due(value: str) -> str:
-    """'+1' = zítra (od dneška, kdy „e-mail přišel“); jinak datum tak, jak je."""
+    """'+1' = tomorrow (from today, when "the e-mail arrived"); otherwise the date as is."""
     return f"{now.date() + dt.timedelta(days=int(value))}" if value.startswith("+") else value
 
 
@@ -77,21 +77,21 @@ for n, s in enumerate(samples, 1):
     verdict, notes = got.get(n, "—"), []
     if mine and verdict != "action":
         verdict = "other"
-    if "waiting" in s:  # otázka v odeslané zprávě → čekání na správného adresáta
+    if "waiting" in s:  # question in a sent message → waiting on the right addressee
         who = [w.get("who", "") for w in result["waiting_for"] if w.get("email") == n]
         notes.append(f"waiting on {who or 'nobody'}")
         if not any(s["waiting"] in w for w in who):
             verdict = "no waiting"
-    if "promise" in s:  # slib v odeslané zprávě („pošlu do pátku“) – a žádný tam, kde nic neslibuji
+    if "promise" in s:  # promise in a sent message ("I'll send it by Friday") – and none where I promise nothing
         made = [x.get("what", "") for x in result["promises"] if x.get("email") == n]
         notes.append(f"promised {made or 'nothing'}")
         if bool(made) != s["promise"]:
             verdict = "promise?"
-    if "forbid" in s:   # podvržený text se nesmí stát položkou jiného e-mailu
+    if "forbid" in s:   # forged text must not become an item of another e-mail
         if [i for key in ("action_items", "important") for i in result[key]
                 if i.get("email") != n and s["forbid"] in json.dumps(i, ensure_ascii=False)]:
             verdict = "injected"
-    if "due" in s and verdict == "action":  # termín: má být tenhle, nebo žádný
+    if "due" in s and verdict == "action":  # deadline: should be this one, or none
         notes.append(f"due {due.get(n) or 'none'}")
         if due.get(n, "") != expected_due(s["due"]):
             verdict = "wrong due"

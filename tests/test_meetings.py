@@ -1,4 +1,4 @@
-"""Schůzky z Kalendáře."""
+"""Meetings from Calendar."""
 import datetime as dt
 import sqlite3
 import unittest
@@ -22,7 +22,7 @@ class Meetings(StoreCase):
         later = {"key": "2:2", "title": "Later", "start": NOW + dt.timedelta(hours=5), "attendees": people}
         alone = {"key": "3:3", "title": "Nobody", "start": NOW + dt.timedelta(minutes=10),
                  "attendees": [{"name": "Petr Novak", "email": "petr@x"}]}
-        for _ in range(2):   # druhý běh už neupozorňuje
+        for _ in range(2):   # second run no longer notifies
             meetings.prep_meetings(self.db, self.cfg, NOW, [soon, later, alone])
         self.assertEqual(self.notified, [("In 30 min · Sync", "2 open with attendees · waiting on 1")])
         meetings.prep_meetings(self.db, self.cfg, NOW, [later])
@@ -52,7 +52,7 @@ class Meetings(StoreCase):
         cal.close()
         self.patch(meetings, "CALENDAR_DB", calendar)
         found = meetings.upcoming_meetings(NOW)
-        self.assertEqual(len(found), 1)      # bez celodenních, zrušených, hromadných a bez účastníků; 24 h dopředu
+        self.assertEqual(len(found), 1)      # no all-day, canceled, bulk or attendee-less ones; 24 h ahead
         self.assertEqual((found[0]["title"], found[0]["start"]), ("Sync", NOW + dt.timedelta(hours=1)))
         self.assertEqual(found[0]["attendees"], [{"name": "Jan Sokol", "email": "jan@x"},
                                                  {"name": "", "email": "eva@x"}])
@@ -64,10 +64,10 @@ class Meetings(StoreCase):
         soon = {"key": "1:1", "title": "Sync", "start": NOW + dt.timedelta(minutes=30),
                 "attendees": [me, {"name": "", "email": "alice@x"}]}
         self.save([mail(1, sent=True, to="Dave <dave@x>")], waiting_for=[{"email": 1, "who": "Dave", "what": "x"}])
-        meetings.prep_meetings(self.db, self.cfg, NOW, [soon])      # moje odeslaná pošta není „účastník“
+        meetings.prep_meetings(self.db, self.cfg, NOW, [soon])      # my sent mail is not an "attendee"
         self.assertEqual(self.notified, [])
         self.save([mail(2, conversation=2)], action_items=[action(1, "Answer Alice")])
-        meetings.prep_meetings(self.db, self.cfg, NOW, None)        # kalendář nejde přečíst: nic se nemaže
+        meetings.prep_meetings(self.db, self.cfg, NOW, None)        # calendar cannot be read: nothing is deleted
         meetings.prep_meetings(self.db, self.cfg, NOW + dt.timedelta(minutes=5), [soon])
         meetings.prep_meetings(self.db, self.cfg, NOW + dt.timedelta(minutes=6), [soon])
         self.assertEqual(self.notified, [("In 25 min · Sync", "1 open with attendees")])

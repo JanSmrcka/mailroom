@@ -1,11 +1,11 @@
-"""Co se děje samo: odpověď ve vlákně označí úkol jako „odpovězeno“, sundaná vlaječka zavře úkol
-z vlaječky, pozvánku zavře odpověď na ni nebo proběhlá schůzka, odložený úkol se vrací
-a úkol dlouho bez pohybu se zeptá, jestli ještě platí. (Čekání na odpověď viz waiting.)
+"""What happens on its own: a reply in the thread marks a task "replied", a removed flag closes a task
+from a flag, an invitation is closed by a reply to it or by the meeting passing, a snoozed task comes back,
+and a task without movement for long asks whether it still stands. (Waiting for a reply: see waiting.)
 
-Úkol z přehledu sám nemizí: odpověď ho jen označí (zavře ho až uživatel). Co uživatel ručně
-vrátil mezi otevřené nebo potvrdil, že platí (kept_at), nezavře ani neoznačí nic, co se
-stalo před tím – jen nová událost.
-Funkce vracejí dny, jejichž poznámku je potřeba přegenerovat.
+A task does not vanish from the overview by itself: a reply only marks it (the user closes it). What the user
+reopened by hand or confirmed still stands (kept_at) is not closed or marked by anything that happened
+before that – only by a new event.
+Functions return the days whose note needs regenerating.
 """
 
 from __future__ import annotations
@@ -19,19 +19,19 @@ from . import mailbox
 from .store import RUN_DAY, close_item, get_meta, set_meta
 from .text import fold, has_passed, thread_title
 
-# předmět odpovědi na pozvánku, jak ji posílá Mail/Outlook
+# subject of a reply to an invitation, as Mail/Outlook sends it
 RESPONSE = re.compile(r"^\s*(accepted|declined|tentative|tentatively accepted|přijato|odmítnuto|nezávazně)\s*:", re.I)
-# kdy se s položkou naposledy něco stalo: vznikla, změnila stav, uživatel potvrdil, že platí, nebo se vrátila z odkladu
+# when something last happened to the item: created, status changed, user confirmed it stands, or back from snooze
 TOUCHED = ("max(COALESCE(i.created_at, r.at), COALESCE(i.status_at, COALESCE(i.created_at, r.at)), "
            "COALESCE(i.kept_at, COALESCE(i.created_at, r.at)))")
 
 
-# ---- úkoly ------------------------------------------------------------------
+# ---- tasks ------------------------------------------------------------------
 
 def mark_replied(db: sqlite3.Connection, sent: list[dict]) -> set[str]:
-    """Odpověděl jste ve vlákně → otevřené úkoly ze starších přijatých zpráv vlákna dostanou
-    značku „odpovězeno“. Jestli je tím úkol hotový, rozhoduje uživatel. Odpověď starší než jeho
-    „ještě to platí“ (kept_at) se nepočítá – o té už rozhodl."""
+    """You replied in the thread → open tasks from older received messages of the thread get
+    the "replied" mark. Whether that makes the task done is up to the user. A reply older than their
+    "still stands" (kept_at) does not count – they already decided on that."""
     days = set()
     with db:
         for m in sent:
@@ -49,18 +49,18 @@ def mark_replied(db: sqlite3.Connection, sent: list[dict]) -> set[str]:
 
 
 def _flagged_before(db: sqlite3.Connection) -> set[int] | None:
-    """Zprávy, které měly vlaječku při minulém běhu; None = ještě se to nesledovalo."""
+    """Messages that had a flag at the previous run; None = not tracked yet."""
     before = get_meta(db, "flagged")
     return set(json.loads(before)) if before else None
 
 
 def pick_flagged(db: sqlite3.Connection, flagged: list[dict], skip: set[int]) -> list[dict]:
-    """Zprávy s vlaječkou, které potřebují nový úkol a musí proto projít modelem. `skip` = zprávy,
-    které se zpracují tak jako tak.
+    """Flagged messages that need a new task and must therefore go through the model. `skip` = messages
+    that get processed anyway.
 
-    Rozhoduje, komu vlaječka od minulého běhu přibyla: taková zpráva bez úkolu dostane úkol,
-    jeden na vlákno a jen když vlákno otevřený úkol z vlaječky nemá. Při prvním běhu se berou
-    všechny zprávy s vlaječkou – nejnovější z vlákna, které úkol z vlaječky ještě nemělo."""
+    What matters is which messages gained a flag since the previous run: such a message without a task gets one,
+    one per thread and only when the thread has no open flag task. On the first run all flagged messages
+    are taken – the newest of each thread that had no flag task yet."""
     known = _flagged_before(db)
     have = {r[0] for r in db.execute("SELECT message_id FROM items WHERE kind = 'action'")}
     busy = {r[0] for r in db.execute(
@@ -76,9 +76,9 @@ def pick_flagged(db: sqlite3.Connection, flagged: list[dict], skip: set[int]) ->
 
 
 def reopen_flagged(db: sqlite3.Connection, flagged: list[dict], now: dt.datetime) -> set[str]:
-    """Vlaječka se na zprávu vrátila → její zavřený úkol je zase otevřený (a co o něm uživatel
-    řekl dřív, už neplatí). Nová vlaječka ve vlákně zároveň budí jeho odložený úkol z vlaječky,
-    jinak by o sobě nedala vědět vůbec."""
+    """A flag came back on a message → its closed task is open again (and what the user said about it
+    before no longer applies). A new flag in the thread also wakes its snoozed flag task,
+    otherwise it would not make itself known at all."""
     known = _flagged_before(db)
     if known is None:
         return set()
@@ -102,8 +102,8 @@ def reopen_flagged(db: sqlite3.Connection, flagged: list[dict], now: dt.datetime
 
 
 def remember_flagged(db: sqlite3.Connection, cfg: dict, flagged: list[dict]) -> None:
-    """Zapamatuje, které zprávy mají vlaječku teď – i ty, které běh zrovna nepřečetl (jiná složka,
-    nestažený soubor), ale index Mailu u nich vlaječku pořád vede. Volající drží transakci."""
+    """Remembers which messages are flagged now – including those the run did not read (other folder,
+    file not downloaded) but which Mail's index still lists as flagged. The caller holds the transaction."""
     current = {m["id"] for m in flagged}
     elsewhere = sorted((_flagged_before(db) or set()) - current)
     current |= {rowid for rowid, flag in mailbox.flag_states(cfg, elsewhere).items() if flag}
@@ -111,10 +111,10 @@ def remember_flagged(db: sqlite3.Connection, cfg: dict, flagged: list[dict]) -> 
 
 
 def close_unflagged(db: sqlite3.Connection, cfg: dict, now: dt.datetime) -> set[str]:
-    """Úkol vzniklý z vlaječky se zavře, když vlaječku v Mailu sundáte – tedy když ji zpráva při
-    minulém běhu měla a index Mailu teď říká, že ji nemá. Zpráva přesunutá jinam vlaječku pořád
-    má, zpráva, kterou index zrovna nezná, nic nezavírá, a úkol, který jste si po sundání
-    vlaječky sami vrátili, se nezavře znovu."""
+    """A task created from a flag closes when you remove the flag in Mail – i.e. when the message had it at
+    the previous run and Mail's index now says it does not. A message moved elsewhere still has its flag,
+    a message the index does not currently know closes nothing, and a task you reopened yourself after
+    removing the flag is not closed again."""
     known = _flagged_before(db) or set()
     rows = [r for r in db.execute(
         f"SELECT i.id, i.message_id, m.received, {RUN_DAY} AS day FROM items i JOIN runs r ON r.id = i.run_id "
@@ -131,27 +131,27 @@ def close_unflagged(db: sqlite3.Connection, cfg: dict, now: dt.datetime) -> set[
     return days
 
 
-# ---- odložené úkoly ---------------------------------------------------------
+# ---- snoozed tasks ----------------------------------------------------------
 
-WAKE_NOW = "1970-01-01T00:00"  # odklad, který už vypršel: wake() ho při nejbližším běhu zruší a ohlásí
+WAKE_NOW = "1970-01-01T00:00"  # a snooze that already expired: wake() clears and announces it on the next run
 
 
 def wake(db: sqlite3.Connection, now: dt.datetime) -> list[sqlite3.Row]:
-    """Úkoly odložené do určité chvíle, která už nastala, se vracejí mezi otevřené. Vrací je
-    (id, text, sender, link, day), aby na ně šlo upozornit a přegenerovat poznámku."""
+    """Tasks snoozed until a moment that has come return to the open ones. Returns them
+    (id, text, sender, link, day) so they can be announced and their note regenerated."""
     rows = db.execute(
         f"SELECT i.id, i.text, m.sender, m.link, {RUN_DAY} AS day FROM items i JOIN runs r ON r.id = i.run_id "
         "LEFT JOIN messages m ON m.id = i.message_id WHERE i.status = 'open' AND i.snoozed_until IS NOT NULL "
         "AND i.snoozed_until != 'thread' AND i.snoozed_until <= ?", (f"{now:%Y-%m-%dT%H:%M}",)).fetchall()
-    with db:  # návrat z odkladu je pohyb: otázka „ještě to platí?“ se počítá až od něj
+    with db:  # coming back from a snooze is movement: the "still stands?" question counts from it
         for r in rows:
             db.execute("UPDATE items SET snoozed_until = NULL, kept_at = ? WHERE id = ?", (now.isoformat(), r["id"]))
     return rows
 
 
 def wake_threads(db: sqlite3.Connection, conversations: set[int]) -> None:
-    """Do vlákna přišla nová zpráva → úkoly odložené „než se ve vlákně něco stane“ jsou na řadě:
-    probudí je (a upozorní na ně) nejbližší wake(). Volající drží transakci."""
+    """A new message arrived in the thread → tasks snoozed "until something happens in the thread" are due:
+    the next wake() wakes them (and announces them). The caller holds the transaction."""
     if conversations:
         db.execute(
             "UPDATE items SET snoozed_until = ? WHERE snoozed_until = 'thread' AND message_id IN "
@@ -159,13 +159,13 @@ def wake_threads(db: sqlite3.Connection, conversations: set[int]) -> None:
             [WAKE_NOW, *sorted(conversations)])
 
 
-# ---- pozvánky ---------------------------------------------------------------
+# ---- invitations ------------------------------------------------------------
 
 def close_invites(db: sqlite3.Connection, sent: list[dict], now: dt.datetime) -> set[str]:
-    """Pozvánka přestává čekat, když na ni odešla odpověď (Accepted:/Declined:/Tentative:), nebo
-    když schůzka proběhla. Jedna odpověď patří jedné pozvánce: té ze stejného vlákna, jinak
-    nejnovější starší pozvánce téhož názvu od člověka, kterému odpověď jde. Pozvánku, kterou
-    jste si sami vrátili (kept_at), zavře jen odpověď odeslaná až potom."""
+    """An invitation stops waiting when a reply to it was sent (Accepted:/Declined:/Tentative:), or
+    when the meeting has passed. One reply belongs to one invitation: the one from the same thread, otherwise
+    the newest older invitation with the same title from the person the reply goes to. An invitation
+    you reopened yourself (kept_at) is closed only by a reply sent after that."""
     invites = db.execute(
         f"SELECT i.id, i.due, i.kept_at, {RUN_DAY} AS day, m.subject, m.received, m.conversation, m.address "
         "FROM items i JOIN runs r ON r.id = i.run_id JOIN messages m ON m.id = i.message_id "
@@ -187,10 +187,10 @@ def close_invites(db: sqlite3.Connection, sent: list[dict], now: dt.datetime) ->
 
 
 def cancel_invites(db: sqlite3.Connection, m: dict, now: dt.datetime) -> set[str]:
-    """Organizátor schůzku zrušil → jeho starší otevřená pozvánka téhož názvu se zavírá (novou
-    pozvánku po zrušení ne, a ne tu, kterou jste si po zrušení sami vrátili). Odesílatele lze
-    podvrhnout, proto pozvánku se známým UID zavře jen zrušení s týmž UID; podle vlákna a adresy
-    jen starší pozvánky, u kterých UID uložené není. Volající drží transakci."""
+    """The organiser cancelled the meeting → their older open invitation with the same title closes (not
+    a new invitation after the cancellation, nor one you reopened yourself after it). The sender can be
+    spoofed, so an invitation with a known UID is closed only by a cancellation with the same UID; by thread
+    and address only older invitations with no stored UID. The caller holds the transaction."""
     at = m["received"].isoformat()
     uid = (m.get("invite") or {}).get("uid")
     rows = db.execute(
@@ -204,11 +204,11 @@ def cancel_invites(db: sqlite3.Connection, m: dict, now: dt.datetime) -> set[str
     return {r["day"] for r in rows}
 
 
-# ---- úkoly dlouho bez pohybu --------------------------------------------------
+# ---- stale tasks --------------------------------------------------------------
 
 def stale_tasks(db: sqlite3.Connection, cfg: dict, now: dt.datetime) -> list[sqlite3.Row]:
-    """Otevřené úkoly, se kterými se `stale_days` nic nestalo a ještě se na ně nikdo nezeptal.
-    Označí je jako dotázané a vrátí je. („Still open“ úkolu obnoví datum poslední změny.)"""
+    """Open tasks nothing happened to for `stale_days` and nobody has asked about yet.
+    Marks them as asked and returns them. ("Still open" on a task refreshes its last-change date.)"""
     limit = (now - dt.timedelta(days=cfg["stale_days"])).isoformat()
     rows = db.execute(
         "SELECT i.id, i.text, m.sender FROM items i JOIN runs r ON r.id = i.run_id "

@@ -1,4 +1,4 @@
-"""Pravidla jedním klikem."""
+"""One-click rules."""
 import unittest
 
 from helpers import StoreCase, action, mail
@@ -14,10 +14,10 @@ class Rules(StoreCase):
                   dates=[{"email": 1, "date": "2026-12-20", "what": "Release"}])
         rules.add_rule(self.cfg, "mute", 2)       # item 2 = important note of thread 5
         rules.add_rule(self.cfg, "fyi", 3)        # item 3 = note from news@x
-        # už uložené: důležité → FYI, termín pryč, úkol zůstává (zavírá ho jen uživatel)
+        # already saved: important → FYI, deadline gone, task stays (only the user closes it)
         self.assertEqual(self.items("kind, text"), [("action", "Deploy"), ("fyi", "Thread news"), ("fyi", "Promo")])
         self.assertNotIn("Release", self.note())
-        # další pošta z vlákna / od odesílatele jde rovnou do FYI a neupozorňuje
+        # further mail from the thread / sender goes straight to FYI and does not notify
         created = self.save([mail(3, conversation=5, minutes=5), mail(4, conversation=7, address="news@x", minutes=5)],
                             action_items=[action(1, "Do more"), action(2, "Buy now")])
         self.assertEqual(self.items("kind", f"id IN ({created[0]}, {created[1]})"), [("fyi",), ("fyi",)])
@@ -37,7 +37,7 @@ class Rules(StoreCase):
         self.assertEqual(self.items("kind, priority", "message_id IN (2, 3)"),
                          [("action", "high"), ("important", "high")])
         self.save([mail(9, conversation=9, sent=True)], action_items=[action()])
-        self.assertEqual(self.items("id", "message_id = 9"), [])     # z vlastní odeslané zprávy nic nevzniká
+        self.assertEqual(self.items("id", "message_id = 9"), [])     # own sent message creates nothing
 
 if __name__ == "__main__":
     unittest.main()

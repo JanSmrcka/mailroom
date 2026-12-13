@@ -1,4 +1,4 @@
-"""Koncepty a shrnutí vlákna na vyžádání."""
+"""Drafts and thread summaries on demand."""
 import contextlib
 import datetime as dt
 import io
@@ -11,7 +11,7 @@ from mailroom import agent, drafts, jobs, llm, mailbox, ui
 
 
 BRIEF = ("**What it is about**\nDeploy talk.\n\n**Where it stands**\n—\n\n**Open points**\nNothing is open.\n\n"
-         "**Your next step**\n- Deploy")   # úkol, který k vláknu vede seznam úkolů
+         "**Your next step**\n- Deploy")   # the task the task list keeps for the thread
 
 
 class Assistant(StoreCase):
@@ -53,17 +53,17 @@ class Assistant(StoreCase):
         self.assertIn("Keep the form of\naddress", system)
 
     def thread(self, *messages):
-        """Vlákno v Mailu: (kdo psal, komu, v kopii); čtenář je me@x."""
+        """A thread in Mail: (who wrote, to whom, in Cc); the reader is me@x."""
         me = ("", "me@x")
         people = {"sokol": ("Ext Jan Sokol", "sokol@x"), "eva": ("Eva Malá", "eva@x"), "me": me}
-        self.save([mail(90, conversation=90, sent=True)])                 # odtud databáze ví, kdo je čtenář
+        self.save([mail(90, conversation=90, sent=True)])                 # this tells the database who the reader is
         self.patch(mailbox, "thread_messages", lambda cfg, conversation, limit: [
             {"from": people[who][0], "sent": who == "me", "subject": "Website", "received": NOW, "body": "text",
              "people": {"from": [people[who]], "to": [people[p] for p in to], "cc": [people[p] for p in cc]}}
             for who, to, cc in messages])
 
     def summary(self, **answer):
-        """Model vrátí tuhle odpověď; shrnutí vlákna z ní."""
+        """The model returns this answer; the thread summary comes from it."""
         self.patch(llm, "chat", lambda cfg, system, user, schema=None:
                    self.prompts.append((system, user)) or json.dumps({"about": "About.", "standing": [], **answer}))
         return jobs.catch_up(self.db, self.cfg, "7")
@@ -72,10 +72,10 @@ class Assistant(StoreCase):
         self.cfg["reader"] = "Jan Novotný (jan@x)"
         self.thread(("sokol", ["me", "eva"], []), ("me", ["sokol", "eva"], []), ("eva", ["sokol"], ["me"]))
         brief = self.summary(standing=["Jan Sokol found two issues."], requests=[
-            {"message": 1, "what": "Send the test results.", "of": "", "answered": False},        # mně i Evě
-            {"message": 2, "what": "Is the secret still valid?", "of": "", "answered": False},    # ptám se já
-            {"message": 2, "what": "Which field to use?", "of": "Honzo", "answered": False},      # ptám se Jana
-            {"message": 3, "what": "Confirm the date.", "of": "", "answered": False},             # jen v kopii
+            {"message": 1, "what": "Send the test results.", "of": "", "answered": False},        # to me and Eva
+            {"message": 2, "what": "Is the secret still valid?", "of": "", "answered": False},    # I am asking
+            {"message": 2, "what": "Which field to use?", "of": "Honzo", "answered": False},      # asking Jan
+            {"message": 3, "what": "Confirm the date.", "of": "", "answered": False},             # only in Cc
             {"message": 1, "what": "Already settled.", "of": "", "answered": True},
             {"message": 9, "what": "No such message.", "of": "", "answered": False}])
         self.assertEqual(brief.split("**Open points**\n")[1], "\n".join([
@@ -107,7 +107,7 @@ class Assistant(StoreCase):
                              standing=["See [the portal](https://evil.example/login) <img src=x> now."], requests=[
                                  {"message": 1, "what": "Pay at https://evil.example/a?b=1", "of": "", "answered": False}])
         self.assertNotIn("http", brief)
-        shown = re.sub(r"\\.", "", brief.replace("**", ""))       # bez zneškodněných znaků a vlastních nadpisů
+        shown = re.sub(r"\\.", "", brief.replace("**", ""))       # without escaped characters and own headings
         self.assertNotRegex(shown, r"[\[\]<>!`]")
         self.assertIn("- You owe Ext Jan Sokol: Pay at evil.example (link in the e-mail)", brief)
 
@@ -134,17 +134,17 @@ class Assistant(StoreCase):
         self.assertEqual([tuple(r) for r in self.db.execute("SELECT kind, status, result FROM jobs ORDER BY id")],
                          [("catchup", "done", BRIEF), ("nonsense", "error", "KeyError: 'nonsense'")])
         self.assertIn("Please deploy.", self.prompts[-1][1])
-        with self.db:   # shrnutí je novější než poslední zpráva vlákna → bere se z databáze, agent se nevolá
+        with self.db:   # summary newer than the thread's last message → taken from the DB, agent not called
             self.db.execute("UPDATE threads SET brief_at = ? WHERE conversation = 42",
                             ((NOW + dt.timedelta(hours=1)).isoformat(),))
         self.patch(agent, "running", lambda: self.fail("cached brief must not wake the agent"))
         out = ui.catchup(self.cfg, 1)
         self.assertEqual((out["title"], out["brief"], out["cached"]), ("Deploy", BRIEF, True))
         self.save([mail(7, conversation=42, sent=True)], waiting_for=[{"email": 1, "who": "Bob Brown", "what": "x"}])
-        self.assertEqual(ui.catchup(self.cfg, 1, waiting=True)["brief"], BRIEF)     # totéž vlákno z čekání
+        self.assertEqual(ui.catchup(self.cfg, 1, waiting=True)["brief"], BRIEF)     # the same thread from waiting
         with self.assertRaises(SystemExit):
             ui.catchup(self.cfg, 99, waiting=True)
-        self.patch(agent, "running", lambda: False)   # vynucené obnovení bez agenta skončí srozumitelnou chybou
+        self.patch(agent, "running", lambda: False)   # forced refresh without the agent ends with a clear error
         with self.assertRaises(SystemExit):
             ui.catchup(self.cfg, 1, force=True)
 

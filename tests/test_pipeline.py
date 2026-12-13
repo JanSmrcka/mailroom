@@ -1,4 +1,4 @@
-"""Celý běh: co se vybere z Mailu, co se zapamatuje a co se stane, když něco selže."""
+"""The whole run: what is picked from Mail, what is remembered and what happens when something fails."""
 import datetime as dt
 import unittest
 
@@ -17,7 +17,7 @@ class Collect(PipelineCase):
         self.asks["Budget"] = ("Bob Brown", "Approve the budget")
         self.run_at(NOW + HOUR)
         self.assertEqual(self.waiting(), [("Bob Brown", "open")])
-        self.run_at(NOW + 2 * HOUR)                                # nic nového → model se nevolá
+        self.run_at(NOW + 2 * HOUR)                                # nothing new → model not called
         self.assertEqual(len(self.prompts), 2)
         self.assertEqual(self.waiting(), [("Bob Brown", "open")])
 
@@ -26,13 +26,13 @@ class Collect(PipelineCase):
         self.run_at(NOW)
         self.inbox += [mail(2, conversation=2, subject="Pay invoice", minutes=5 * 60),
                        mail(3, conversation=3, subject="Recent", minutes=7 * 24 * 60)]
-        self.run_at(NOW + 8 * DAY)                                 # Mac byl týden vypnutý
+        self.run_at(NOW + 8 * DAY)                                 # Mac was off for a week
         self.assertEqual(sorted(self.summarised()), ["Pay invoice", "Recent"])
 
     def test_mail_that_reached_mail_late_is_processed(self):
         self.inbox = [mail(1, subject="Before")]
         self.run_at(NOW)
-        for day in range(1, 7):                                    # agent běží, Mail je zavřený
+        for day in range(1, 7):                                    # agent runs, Mail is closed
             self.run_at(NOW + day * DAY)
         self.inbox += [mail(2, conversation=2, subject="Synced late", minutes=60),
                        mail(3, conversation=3, sent=True, subject="Sent from phone", minutes=90)]
@@ -45,9 +45,9 @@ class Collect(PipelineCase):
         self.inbox = [mail(1, subject="Deploy")]
         self.tasks["Deploy"] = "Deploy it"
         self.run_at(NOW)
-        self.inbox = [mail(77, subject="Deploy", link=self.inbox[0]["link"])]   # přesun: nové ID, táž zpráva
+        self.inbox = [mail(77, subject="Deploy", link=self.inbox[0]["link"])]   # move: new ID, same message
         self.run_at(NOW + HOUR)
-        self.run_at(NOW + 10 * DAY)                                              # okno sahá přes starou poštu
+        self.run_at(NOW + 10 * DAY)                                              # window reaches over old mail
         self.assertEqual(len(self.prompts), 1)
         self.assertEqual(self.items("text, status", "kind = 'action'"), [("Deploy it", "open")])
 
@@ -55,11 +55,11 @@ class Collect(PipelineCase):
         self.inbox = [mail(1, subject="Before")]
         self.run_at(NOW)
         self.inbox.append(mail(2, conversation=2, subject="Urgent contract", minutes=1))
-        self.undownloaded = {2}                                                  # index ho zná, soubor ještě ne
+        self.undownloaded = {2}                                                  # the index knows it, the file not yet
         self.run_at(NOW + dt.timedelta(minutes=2))
         self.assertEqual(len(self.prompts), 1)
         self.undownloaded = set()
-        self.run_at(NOW + dt.timedelta(minutes=3))                               # v indexu se nic nezměnilo
+        self.run_at(NOW + dt.timedelta(minutes=3))                               # nothing changed in the index
         self.assertEqual(self.summarised(), ["Urgent contract"])
 
     def test_old_mail_synced_while_the_model_rests_is_not_lost(self):
@@ -67,9 +67,9 @@ class Collect(PipelineCase):
         self.inbox = [mail(1, subject="Before", minutes=-60)]
         self.run_at(NOW)
         self.inbox.append(mail(2, conversation=2, subject="Recent", minutes=7 * 24 * 60))
-        self.run_at(NOW + 7 * DAY + HOUR)                                        # Mac je po týdnu zpět
-        self.inbox.append(mail(3, conversation=3, subject="Pay invoice", minutes=2 * 24 * 60))   # dotaženo o minutu později
-        self.run_at(NOW + 7 * DAY + HOUR + dt.timedelta(minutes=1))              # odloženo: model běžel před minutou
+        self.run_at(NOW + 7 * DAY + HOUR)                                        # Mac is back after a week
+        self.inbox.append(mail(3, conversation=3, subject="Pay invoice", minutes=2 * 24 * 60))   # fetched 1 min later
+        self.run_at(NOW + 7 * DAY + HOUR + dt.timedelta(minutes=1))              # deferred: model ran a minute ago
         self.assertEqual(len(self.prompts), 2)
         self.run_at(NOW + 7 * DAY + HOUR + dt.timedelta(minutes=6))
         self.assertEqual(self.summarised(), ["Pay invoice"])
@@ -81,7 +81,7 @@ class Collect(PipelineCase):
         self.assertEqual(self.summarised(), ["First"])
         for day in range(1, 6):
             self.run_at(NOW + day * DAY)
-        # Mail dotáhl starou zprávu (např. do koše): okno se protáhne, ale pošta z doby před instalací zůstává být
+        # Mail fetched an old message (e.g. into trash): window stretches, but pre-install mail is left alone
         self.inbox.append(mail(50, conversation=50, subject="Late but ours", minutes=3 * 24 * 60))
         self.patch(mailbox, "oldest_indexed_after", lambda cfg, rowid, floor: max(floor, NOW - 25 * DAY))
         self.run_at(NOW + 5 * DAY + HOUR)
@@ -91,7 +91,7 @@ class Collect(PipelineCase):
         self.inbox = [mail(1, subject="Lease", flagged=True)]
         self.run_at(NOW)
         ui.set_status(self.cfg, self.items("id", "kind = 'action'")[0][0], "done")
-        self.inbox = [mail(50, subject="Lease", flagged=True, link=self.inbox[0]["link"])]   # přestavěný index
+        self.inbox = [mail(50, subject="Lease", flagged=True, link=self.inbox[0]["link"])]   # rebuilt index
         self.run_at(NOW + HOUR)
         self.assertEqual(len(self.prompts), 1)
         self.assertEqual(self.items("message_id, text, status", "kind = 'action'"), [(50, "Follow up: Lease", "done")])
@@ -104,7 +104,7 @@ class Collect(PipelineCase):
         self.patch(notes, "export_day", lambda db, cfg, day: (_ for _ in ()).throw(PermissionError("vault")))
         with self.assertRaises(PermissionError):
             self.run_at(NOW)
-        self.assertEqual(self.notified[0][0], "Action · Alice")                  # upozornění odešlo i tak
+        self.assertEqual(self.notified[0][0], "Action · Alice")                  # notification went out anyway
         self.patch(notes, "export_day", export)
         self.run_at(NOW + HOUR)
         self.assertEqual(len(self.prompts), 1)
@@ -129,7 +129,7 @@ class Closing(PipelineCase):
         self.inbox.append(flagged)
         self.run_at(NOW + HOUR)
         self.assertEqual(self.items("text, status", "origin = 'flag'"), [("Follow up: Budget", "open")])
-        self.patch(mailbox, "fetch_messages", lambda *a, **k: [])   # přesunuto z Inboxu
+        self.patch(mailbox, "fetch_messages", lambda *a, **k: [])   # moved out of Inbox
         self.run_at(NOW + 2 * HOUR)
         self.assertEqual(self.items("status", "origin = 'flag'"), [("open",)])
         flagged["flagged"] = False
@@ -157,10 +157,10 @@ class Waiting(PipelineCase):
 
 
 class Failures(PipelineCase):
-    """Chyba nesmí spustit lavinu: jedno upozornění, model v klidu, ostatní práce běží dál."""
+    """An error must not start an avalanche: one notification, the model left alone, other work goes on."""
 
     def run_cli(self, now):
-        """Běh tak, jak ho pouští agent, včetně zápisu a ohlášení chyby."""
+        """A run as the agent launches it, including writing and reporting the error."""
         self.patch(pipeline, "run", lambda cfg, hours, dry_run: self.run_at(now))
         try:
             cli._run(self.cfg, None, False)
@@ -175,7 +175,7 @@ class Failures(PipelineCase):
             self.run_cli(NOW + dt.timedelta(minutes=minute))
         self.assertEqual([title for title, _ in self.notified].count("Mailroom failed"), 1)
         self.assertEqual(len(self.prompts), 1)
-        self.assertTrue(store.backups())                                         # záloha proběhla i tak
+        self.assertTrue(store.backups())                                         # backup ran anyway
 
     def test_failing_model_is_not_called_every_minute(self):
         self.cfg["model_gap_minutes"] = 5
@@ -203,7 +203,7 @@ class Failures(PipelineCase):
 
 
 class Cadence(PipelineCase):
-    """Agent se dívá každou minutu; Mail čte a model volá, jen když je proč."""
+    """The agent looks every minute; it reads Mail and calls the model only when there is a reason."""
 
     def test_quiet_minute_does_not_read_mail_but_time_still_passes(self):
         self.inbox = [invitation(1, start="2026-12-08 09:30")]
@@ -211,8 +211,8 @@ class Cadence(PipelineCase):
         self.assertEqual(self.items("status", "kind = 'invite'"), [("open",)])
         self.patch(mailbox, "fetch_messages", lambda *a, **k: self.fail("nothing changed in Mail"))
         self.run_at(NOW + dt.timedelta(minutes=1))
-        self.assertEqual(self.out.getvalue(), "")                                # tichý běh, log neroste
-        self.run_at(NOW + HOUR)                                                  # schůzka mezitím proběhla
+        self.assertEqual(self.out.getvalue(), "")                                # quiet run, log does not grow
+        self.run_at(NOW + HOUR)                                                  # the meeting took place meanwhile
         self.assertEqual(self.items("status, closed_by", "kind = 'invite'"), [("done", "expired")])
         self.assertIn("- [x] Respond to invitation", self.note())
         self.assertEqual(len(self.prompts), 1)
@@ -224,7 +224,7 @@ class Cadence(PipelineCase):
         self.run_at(NOW)
         self.inbox += [mail(2, conversation=2, subject="Second", minutes=1),
                        mail(3, conversation=3, subject="Flagged", minutes=-5000, flagged=True)]
-        self.run_at(NOW + dt.timedelta(minutes=2))                               # model běžel před 2 minutami
+        self.run_at(NOW + dt.timedelta(minutes=2))                               # model ran 2 minutes ago
         self.assertEqual(len(self.prompts), 1)
         self.assertIn("počká ještě 3 min", self.out.getvalue())
         self.run_at(NOW + dt.timedelta(minutes=3))
@@ -246,13 +246,13 @@ class Cadence(PipelineCase):
         self.notified.clear()
         self.run_at(NOW + HOUR)
         self.assertEqual(self.items("snoozed_until IS NULL", "kind = 'action'"), [(0,), (0,)])
-        self.run_at(NOW + DAY + dt.timedelta(minutes=1))                          # tichý běh: odklad vypršel
+        self.run_at(NOW + DAY + dt.timedelta(minutes=1))                          # quiet run: snooze expired
         self.assertEqual(self.notified, [("Back from snooze · Alice", "Deploy it")])
         self.assertNotIn("⏳", self.note())
-        self.inbox.append(mail(3, conversation=2, subject="Re: Budget", minutes=26 * 60))   # ve vlákně se něco stalo
+        self.inbox.append(mail(3, conversation=2, subject="Re: Budget", minutes=26 * 60))   # thread activity
         self.run_at(NOW + DAY + 3 * HOUR)
         self.assertEqual(self.items("snoozed_until IS NULL", "kind = 'action'"), [(1,), (1,)])
-        self.assertIn(("Back from snooze · Alice", "Approve budget"), self.notified)       # i o tom se dozvím
+        self.assertIn(("Back from snooze · Alice", "Approve budget"), self.notified)       # I hear about that too
 
     def test_task_back_from_a_long_snooze_is_not_asked_about_at_once(self):
         self.cfg["stale_days"] = 14
@@ -263,7 +263,7 @@ class Cadence(PipelineCase):
         self.notified.clear()
         self.run_at(NOW + 21 * DAY)
         self.assertEqual([title for title, _ in self.notified], ["Back from snooze · Alice"])
-        self.run_at(NOW + 36 * DAY)                                               # až po dalších 14 dnech
+        self.run_at(NOW + 36 * DAY)                                               # only after another 14 days
         self.assertEqual([title for title, _ in self.notified][-1], "Still relevant?")
 
     def test_flags_keep_working_while_a_batch_waits_for_the_model(self):
@@ -271,14 +271,14 @@ class Cadence(PipelineCase):
         flagged = mail(1, subject="Budget", flagged=True)
         self.inbox = [flagged]
         self.run_at(NOW)
-        self.inbox.append(mail(2, conversation=2, subject="Second", minutes=1))   # čeká na model
+        self.inbox.append(mail(2, conversation=2, subject="Second", minutes=1))   # waits for the model
         flagged["flagged"] = False
         self.run_at(NOW + dt.timedelta(minutes=1))
         self.assertEqual(self.items("status, closed_by", "origin = 'flag'"), [("done", "unflag")])
-        flagged["flagged"] = True                                                 # vlaječka zpět → úkol zpět
+        flagged["flagged"] = True                                                 # flag back → task back
         self.run_at(NOW + dt.timedelta(minutes=2))
         self.assertEqual(self.items("status", "origin = 'flag'"), [("open",)])
-        ui.set_status(self.cfg, self.items("id", "origin = 'flag'")[0][0], "done")   # odkliknutý zůstane odkliknutý
+        ui.set_status(self.cfg, self.items("id", "origin = 'flag'")[0][0], "done")   # ticked off stays ticked off
         self.run_at(NOW + dt.timedelta(minutes=3))
         self.assertEqual(self.items("status, closed_by", "origin = 'flag'"), [("done", "user")])
 

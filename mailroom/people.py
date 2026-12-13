@@ -1,7 +1,7 @@
-"""Lidé: kdo je kdo mezi adresáty a koho míní jméno nebo oslovení v textu („Honzo“, „Jirko“).
+"""People: who is who among recipients, and whom a name or greeting in the text means („Honzo“, „Jirko“).
 
-Člověka určuje e-mailová adresa (tabulka people); jména slouží jen k tomu, aby se podle textu
-našel správný adresát. Jméno je všude dvojice (zobrazované jméno, adresa).
+A person is identified by e-mail address (table people); names only serve to find the right
+recipient from the text. A name is everywhere a pair (display name, address).
 """
 
 from __future__ import annotations
@@ -11,10 +11,10 @@ import sqlite3
 
 from .text import fold
 
-Person = tuple  # (jméno, adresa)
+Person = tuple  # (name, address)
 ADDRESS = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+|[\w.+-]+@[\w-]+")
 
-# Domácké podoby → občanské jméno. Platí obecně, na konkrétní lidi se neváže.
+# Nicknames → formal first name. General, not tied to specific people.
 NICKNAMES = {
     "honza": "jan", "honzik": "jan", "jenda": "jan", "jenik": "jan", "pepa": "josef", "pepik": "josef",
     "jozka": "josef", "kuba": "jakub", "kubik": "jakub", "vasek": "vaclav", "venca": "vaclav",
@@ -35,21 +35,21 @@ NICKNAMES = {
     "chris": "christopher", "alex": "alexander", "andy": "andrew", "jim": "james", "joe": "joseph",
     "kate": "katherine", "liz": "elizabeth", "sam": "samuel", "ben": "benjamin", "nick": "nicholas",
 }
-# Slova, která ke jménu nepatří: tituly a značky externistů
+# Words that are not part of a name: titles and contractor markers
 NOT_A_NAME = {"ing", "mgr", "bc", "dr", "phd", "ph", "csc", "mba", "judr", "mudr", "rndr", "phdr", "paeddr",
               "doc", "prof", "dis", "arch", "mr", "mrs", "ms", "ext", "external", "extern"}
 
 
-# ---- jména ------------------------------------------------------------------
+# ---- names -------------------------------------------------------------------
 
 def name_words(text: str) -> list[str]:
-    """Slova jména bez diakritiky, titulů a poznámek v závorce: 'Ing. Novák, Jan (ACME)' → novak, jan."""
+    """Name words without diacritics, titles and bracketed notes: 'Ing. Novák, Jan (ACME)' → novak, jan."""
     words = re.findall(r"[^\W\d_]+", fold(re.sub(r"\([^)]*\)|\[[^\]]*\]", " ", text or "")))
     return [w for w in words if len(w) > 1 and w not in NOT_A_NAME]
 
 
 def _forms(word: str) -> set[str]:
-    """V jakých podobách může být totéž jméno: jak je napsané, v 1. pádě a občanským jménem.
+    """Forms the same name can take: as written, in the nominative, and as the formal name.
     'honzo' → honzo, honza, jan; 'petre' → petre, petr; 'mirku' → mirku, mirek, miroslav."""
     forms = {word}
     if word.endswith("o"):
@@ -64,33 +64,33 @@ def _forms(word: str) -> set[str]:
 
 
 def _person_words(person: Person) -> set[str]:
-    """Všechna slova, kterými lze člověka nazvat (jméno, příjmení, občanská podoba přezdívky)."""
+    """All words a person can be called by (first name, surname, formal form of a nickname)."""
     name, address = person
     words = name_words(name) or name_words(address.split("@")[0].replace(".", " "))
     return set(words) | {NICKNAMES[w] for w in words if w in NICKNAMES}
 
 
 def _called(who: list[str], person: Person) -> bool:
-    """Sedí na člověka každé slovo z `who` (v některé své podobě)?"""
+    """Does every word of `who` (in one of its forms) match the person?"""
     words = _person_words(person)
     return bool(who) and all(_forms(w) & words for w in who)
 
 
 def same_person(a: str, b: str) -> bool:
-    """Jsou dvě jména týž člověk? Bez adresy to jde říct jen při shodě jména i příjmení:
-    'Ext Jan Sokol' ~ 'Sokol, Jan', ale 'Petr Fiala' není 'Petr Wagner'."""
+    """Are two names the same person? Without an address only when first name and surname both match:
+    'Ext Jan Sokol' ~ 'Sokol, Jan', but 'Petr Fiala' is not 'Petr Wagner'."""
     first, second = set(name_words(a)), set(name_words(b))
     shorter, longer = sorted((first, second), key=len)
     return len(shorter) >= 2 and shorter <= longer
 
 
 def resolve(who: str, tiers: list[list[Person]]) -> Person | None:
-    """Jméno, oslovení nebo adresa z textu ('Honzo', 'Jan Novák', 'jan@x') → konkrétní člověk.
+    """Name, greeting or address from the text ('Honzo', 'Jan Novák', 'jan@x') → a specific person.
 
-    `tiers` = skupiny lidí podle přednosti: přímí adresáti, kopie, ostatní účastníci vlákna.
-    Vrací člověka z první skupiny, kde sedí právě jeden; (who, "") když jich tam sedí víc a nejde
-    rozhodnout; None, když nesedí nikdo nikde (tým, systém, někdo mimo vlákno). Nehádá se:
-    zdrobnělina, kterou slovník nezná, raději nenajde nikoho než cizího člověka."""
+    `tiers` = groups of people by precedence: direct recipients, Cc, other thread participants.
+    Returns the person from the first group where exactly one matches; (who, "") when several match
+    there and it can't be decided; None when nobody matches anywhere (team, system, someone outside
+    the thread). No guessing: a diminutive the table doesn't know finds nobody rather than a stranger."""
     address = ADDRESS.search(who or "")
     if address:
         hit = next((p for people in tiers for p in people if p[1] == address[0].lower()), None)
@@ -104,10 +104,10 @@ def resolve(who: str, tiers: list[list[Person]]) -> Person | None:
     return None
 
 
-# ---- lidé v databázi --------------------------------------------------------
+# ---- people in the database -------------------------------------------------
 
 def remember(db: sqlite3.Connection, person: Person, me: bool = False) -> int | None:
-    """Založí člověka podle adresy (nebo doplní jméno) a vrátí jeho ID. Volající drží transakci."""
+    """Creates a person by address (or fills in the name) and returns their ID. Caller holds the transaction."""
     name, address = person
     if "@" not in address:
         return None
@@ -118,7 +118,7 @@ def remember(db: sqlite3.Connection, person: Person, me: bool = False) -> int | 
 
 
 def link_message(db: sqlite3.Connection, m: dict) -> None:
-    """Zapíše, kdo zprávu psal a komu šla (From/To/Cc). Odesílatel odeslané zprávy je čtenář."""
+    """Records who wrote the message and to whom it went (From/To/Cc). The sender of a sent message is the reader."""
     for role, people in (m.get("people") or {}).items():
         for person in people:
             person_id = remember(db, person, me=m["sent"] and role == "from")

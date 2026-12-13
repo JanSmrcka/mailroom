@@ -1,4 +1,4 @@
-"""Provoz: ovládání agenta a Ollamy z UI a přehled, jestli všechno běží."""
+"""Operations: controlling the agent and Ollama from the UI, and an overview of whether everything runs."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ BREW = ("/opt/homebrew/bin/brew", "/usr/local/bin/brew")
 
 
 def control(cfg: dict, target: str, action: str) -> None:
-    """`agent start|stop`, `ollama start|stop|unload` (unload = uvolnit model z paměti)."""
+    """`agent start|stop`, `ollama start|stop|unload` (unload = free the model from memory)."""
     if target == "agent" and action == "stop":
         agent.stop()
     elif target == "agent" and action == "start":
@@ -32,7 +32,7 @@ def control(cfg: dict, target: str, action: str) -> None:
 
 
 def health(cfg: dict, db: sqlite3.Connection) -> dict:
-    """Stav provozu pro UI: agent, Ollama, model, poslední běh a chyba."""
+    """Operational status for the UI: agent, Ollama, model, last run and error."""
     installed, loaded = llm.models(cfg, "/api/tags"), llm.models(cfg, "/api/ps")
     meta = dict(db.execute("SELECT key, value FROM meta"))
     model = cfg["model"]
@@ -66,7 +66,7 @@ def health(cfg: dict, db: sqlite3.Connection) -> dict:
 
 
 def _stale(cfg: dict, last_run: str | None) -> bool:
-    """Měl agent podle plánu už dávno běžet? (Jen u plánu po minutách; UI se ptá, když Mac nespí.)"""
+    """Should the agent have run long ago per schedule? (Only for minute schedules; UI asks while the Mac is awake.)"""
     every = cfg["schedule"].get("every_minutes")
     if not every or not last_run:
         return False

@@ -88,8 +88,8 @@ Details, and how to report a vulnerability: [SECURITY.md](SECURITY.md).
 - macOS and Apple Mail only for now. It reads Mail's private files, which a macOS update can break.
 - Quality depends on the local model, which misses some tasks and invents others.
   `tests/eval_model.py` measures it.
-- Code comments and CLI messages are partly in Czech. Names and folders are recognised in English
-  and Czech.
+- CLI messages are still in Czech (code comments are English). Names and folders are recognised in
+  English and Czech.
 
 ## More
 
