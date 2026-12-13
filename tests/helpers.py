@@ -4,9 +4,11 @@ import contextlib
 import datetime as dt
 import io
 import json
+import os
 import re
 import sys
 import tempfile
+import time
 import types
 import unittest
 import zipfile
@@ -14,6 +16,10 @@ from email.message import EmailMessage
 from email.utils import getaddresses
 from pathlib import Path
 from unittest import mock
+
+# local times (invitations, runs) are checked in one zone, wherever the tests run (CI is UTC)
+os.environ["TZ"] = "Europe/Prague"
+time.tzset()
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from mailroom import config, llm, mailbox, meetings, notes, notifications, pipeline, rules, sources, store  # noqa: E402

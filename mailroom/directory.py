@@ -9,6 +9,8 @@ import json
 from . import meetings
 from .people import same_person
 from .store import SHOWN, hidden_accounts, opened
+
+X_SHOWN = SHOWN.replace("m.account", "x.account")  # the same filter on a subquery's `messages x`
 from .text import thread_title
 from .ui import _items
 
@@ -104,15 +106,15 @@ def _threads(db, person_ids, since: str, off: str = "[]") -> list[dict]:
         return []
     rows = db.execute(
         "SELECT m.conversation, max(m.received) AS last, count(DISTINCT m.id) AS messages, t.state, "
-        " (SELECT x.subject FROM messages x WHERE x.conversation = m.conversation ORDER BY x.received DESC LIMIT 1) "
-        "  AS subject, "
-        " (SELECT x.link FROM messages x WHERE x.conversation = m.conversation ORDER BY x.received DESC LIMIT 1) "
-        "  AS link, "
+        f" (SELECT x.subject FROM messages x WHERE x.conversation = m.conversation AND {X_SHOWN} "
+        "  ORDER BY x.received DESC LIMIT 1) AS subject, "
+        f" (SELECT x.link FROM messages x WHERE x.conversation = m.conversation AND {X_SHOWN} "
+        "  ORDER BY x.received DESC LIMIT 1) AS link, "
         " (SELECT i.id FROM items i JOIN messages x ON x.id = i.message_id WHERE x.conversation = m.conversation "
-        "  ORDER BY i.id DESC LIMIT 1) AS item "
+        f"  AND {X_SHOWN} ORDER BY i.id DESC LIMIT 1) AS item "
         "FROM message_people mp JOIN messages m ON m.id = mp.message_id "
         "LEFT JOIN threads t ON t.conversation = m.conversation "
         f"WHERE mp.person_id IN ({','.join('?' * len(person_ids))}) AND m.received >= ? AND {SHOWN} "
-        "GROUP BY m.conversation ORDER BY last DESC LIMIT 30", (*person_ids, since, off)).fetchall()
+        "GROUP BY m.conversation ORDER BY last DESC LIMIT 30", (off, off, off, *person_ids, since, off)).fetchall()
     return [{"conversation": r["conversation"], "title": thread_title(r["subject"]), "state": r["state"],
              "last": r["last"], "messages": r["messages"], "link": r["link"], "item": r["item"]} for r in rows]

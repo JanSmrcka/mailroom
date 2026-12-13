@@ -6,8 +6,8 @@ import json
 import types
 
 from helpers import NOW, PipelineCase, StoreCase, action, mail
-from mailroom import (cli, config, directory, drafts, mailbox, meetings, notifications, pipeline, review, sources,
-                      store, tracking, ui, waiting)
+from mailroom import (cli, config, directory, drafts, feedback, mailbox, meetings, notifications, pipeline, review,
+                      sources, store, tracking, ui, waiting)
 from mailroom.sources import account_on
 
 REAL_GET = sources.get   # StoreCase replaces it in tests
@@ -136,6 +136,16 @@ class AccountSwitch(StoreCase):
         # control: with the account on, the same views do show it
         self.assertIn("Buy shoes", str(directory.person(self.cfg, "bob@x", NOW)["actions"]))
         self.assertIn("Shoe size", review.write(self.db, self.cfg, NOW).read_text())
+
+    def test_no_rule_suggestion_from_an_account_that_is_off(self):
+        now = dt.datetime.now().astimezone()
+        self.save([mail(n, conversation=n, account="Gmail", sender="Shop", address="shop@x") for n in (1, 2, 3)],
+                  action_items=[action(n, f"Sale {n}") for n in (1, 2, 3)])
+        for item in (1, 2, 3):
+            ui.set_status(self.cfg, item, "dismissed")
+        self.assertEqual([f["label"] for f in feedback.suggestions(self.db, now)], ["Shop"])
+        cfg = {**self.cfg, "accounts_off": ["Gmail"]}
+        self.assertEqual(feedback.suggestions(self.db, now, store.hidden_accounts(self.db, cfg)), [])
 
     def test_cli_takes_only_a_sane_account_name(self):
         for rest in (["off"], ["maybe", "Gmail"], ["off", ""], ["off", "Gmail\nWork"], ["off", " Gmail"]):

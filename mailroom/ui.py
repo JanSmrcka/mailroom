@@ -42,7 +42,7 @@ def state(cfg: dict, now: dt.datetime | None = None) -> dict:
         return {
             "note": str(note) if note else None,
             "health": services.health(cfg, db),
-            "suggestions": feedback.suggestions(db, now),
+            "suggestions": feedback.suggestions(db, now, off),
             "actions": actions,
             # snoozed: first those with a return date, then "until something happens in the thread"
             "snoozed": shown("WHERE i.kind = 'action' AND i.status = 'open' AND i.snoozed_until IS NOT NULL "
