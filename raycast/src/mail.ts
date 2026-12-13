@@ -59,10 +59,12 @@ export async function checkMail(refresh: () => void): Promise<void> {
       toast.style = Toast.Style.Success;
       toast.title = outcome.title;
     } else {
-      await showToast({ style: Toast.Style.Failure, title: outcome.title, message: outcome.message ?? undefined });
+      toast.style = Toast.Style.Failure;
+      toast.title = outcome.title;
+      toast.message = outcome.message ?? undefined;
     }
   } catch (e) {
-    await reportFailure("Could not check mail", e);
+    await reportFailure("Could not check mail", e, toast);
   } finally {
     checking = false;
     refresh();

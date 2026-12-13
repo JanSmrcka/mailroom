@@ -18,7 +18,8 @@ export const hud = (title: string, message?: string | null) =>
 
 export const failed = (what: string, e: unknown) => hud(what, errorText(e));
 
-export const go = (url: string) => () => open(url).catch((e) => failed("Could not open it", e));
+export const go = (url: string) => () =>
+  url ? open(url).catch((e) => failed("Could not open it", e)) : Promise.resolve(); // no link, nothing to open
 
 /** The steps of plan.ts a menu can offer; the rest (forms, model summaries, people) need a window. */
 export type MenuAct = "wake" | "close" | "mail" | "draft" | "calendar" | "keep" | "dismiss";

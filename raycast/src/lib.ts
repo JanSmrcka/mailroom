@@ -73,7 +73,11 @@ export function load(): Promise<State> {
   const current = {
     generation,
     promise: engine("items")
-      .then((out) => JSON.parse(out) as State)
+      // an engine from before accounts existed (#24) sends none
+      .then((out) => {
+        const state = JSON.parse(out) as State;
+        return { ...state, accounts: state.accounts ?? [] };
+      })
       .finally(() => {
         if (loading === current) loading = null;
       }),
