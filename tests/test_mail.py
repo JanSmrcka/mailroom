@@ -164,6 +164,8 @@ class Index(unittest.TestCase):
         cfg = {**self.cfg, "account_filter": ""}
         self.assertEqual(mailbox.oldest_indexed_after(cfg, 13, self.when(0)), self.when(300))
         self.assertIsNone(mailbox.oldest_indexed_after({**cfg, "accounts_off": ["Gmail"]}, 13, self.when(0)))
+        self.patch_names({"ACC": "Work", "OTHER": "Home"})   # switched off by short id, name readable again
+        self.assertIsNone(mailbox.oldest_indexed_after({**cfg, "accounts_off": ["other"]}, 13, self.when(0)))
 
     def patch_names(self, names):
         patcher = mock.patch.object(apple_mail, "account_names", lambda: names)

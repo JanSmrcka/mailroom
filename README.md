@@ -43,6 +43,9 @@ ollama pull gemma4:26b-mlx            # tested model, needs Apple Silicon and ~1
 python3 mailroom.py --list-folders    # creates ~/.config/mailroom/config.json, lists your accounts
 ```
 
+Reading Apple Mail needs **Full Disk Access**: if this ends with a permission error, grant it to your
+terminal app. [Full install guide](docs/install.md).
+
 1. **Config.** In `~/.config/mailroom/config.json`, set `model`, `reader` (your name and address)
    and `output_dir` (where the notes go). Put accounts you do not want read into `accounts_off`.
    [All options](docs/configuration.md).
@@ -93,11 +96,13 @@ Details, and how to report a vulnerability: [SECURITY.md](SECURITY.md).
 
 ## More
 
+- [Install](docs/install.md): requirements, every step, checking that it works.
 - [How it works](docs/how-it-works.md): the pipeline and a map of the code.
 - [Configuration and model](docs/configuration.md): every option, and the tested setup.
 - [Usage](docs/usage.md): all features, shortcuts, the command line, notes and measuring the model.
-- [Contributing](CONTRIBUTING.md). Help is wanted most with mail connectors (IMAP, Microsoft
-  Graph), other local model servers, a UI besides Raycast and packaging. Each of these has a
+- [Contributing](CONTRIBUTING.md). Help is wanted with mail connectors (IMAP, Microsoft Graph),
+  other local model servers, a UI besides Raycast, packaging, CI, English CLI messages, names and
+  folders in more languages, and eval samples. Each has a
   [GitHub issue](https://github.com/JanSmrcka/mailroom/issues).
 
 MIT license, see [LICENSE](LICENSE).

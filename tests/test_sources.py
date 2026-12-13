@@ -5,7 +5,7 @@ import json
 import types
 
 from helpers import NOW, PipelineCase, StoreCase, action, mail
-from mailroom import cli, config, mailbox, sources, store, ui
+from mailroom import cli, config, drafts, mailbox, pipeline, sources, store, ui
 from mailroom.sources import account_on
 
 REAL_GET = sources.get   # StoreCase replaces it in tests
@@ -78,6 +78,29 @@ class AccountSwitch(StoreCase):
         with self.assertRaises(SystemExit):
             ui.set_account(config.load_config(), "ELI", False)   # else Gmail, unknown to the UI, gets enabled
         self.assertEqual(config.load_config()["account_filter"], "eli")
+
+    def test_filter_is_not_converted_before_the_agent_listed_the_accounts(self):
+        config.config_file().write_text(json.dumps({"account_filter": "eli", "accounts_off": ["Old"]}))
+        self.save([mail(1, account="ELI"), mail(2, conversation=2, account="Old")])
+        with self.assertRaises(SystemExit):   # "Old" is known, Gmail the agent never listed is not
+            ui.set_account(config.load_config(), "ELI", False)
+
+    def test_no_draft_and_no_thread_context_from_an_account_that_is_off(self):
+        self.save([mail(1, account="Gmail", body="Gmail private body"), mail(2, account="Work", minutes=5)],
+                  action_items=[action(1, "Buy"), action(2, "Deploy")])
+        cfg = {**self.cfg, "accounts_off": ["Gmail"]}
+        with self.assertRaises(SystemExit):
+            drafts.draft_reply(cfg, self.items("id", "text = 'Buy'")[0][0])
+        with self.db:
+            self.db.execute("INSERT INTO threads (conversation, state) VALUES (1, 'Gmail secret state')")
+        batch = [mail(3, account="Work", minutes=10)]
+        pipeline.annotate(self.db, cfg, batch)
+        self.assertEqual((batch[0]["tstate"], batch[0]["topen"]), (None, None))
+        drafts.draft_reply(cfg, self.items("id", "text = 'Deploy'")[0][0])
+        user = self.prompts[-1][1]
+        self.assertIn("Can you deploy?", user)
+        self.assertNotIn("Gmail private body", user)    # earlier message of the thread, account off
+        self.assertNotIn("Gmail secret state", user)    # thread state touching that account
 
     def test_cli_takes_only_a_sane_account_name(self):
         for rest in (["off"], ["maybe", "Gmail"], ["off", ""], ["off", "Gmail\nWork"], ["off", " Gmail"]):

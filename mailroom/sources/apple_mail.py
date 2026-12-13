@@ -81,7 +81,9 @@ def _readable(cfg: dict, names: dict[str, str], account: str) -> str | None:
     name = names.get(account)
     if name is None:
         return None if cfg.get("accounts_off") or cfg.get("account_filter") else account[:8]
-    return name if account_on(cfg, name) else None
+    # also by the short id, in case it was switched off while its name could not be read
+    short = account[:8].casefold()
+    return name if account_on(cfg, name) and short not in {a.casefold() for a in cfg.get("accounts_off", [])} else None
 
 
 def accounts(cfg: dict) -> list[str]:

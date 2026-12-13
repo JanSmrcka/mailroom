@@ -14,6 +14,7 @@ import sqlite3
 from . import jobs, llm, mailbox, meetings, notes, notifications, prompts, review, rules, store, tracking, waiting
 from .ingest import save_run
 from .intake import Intake, collect
+from .sources import account_on
 from .summarize import summarize
 from .text import poses_as_instructions
 
@@ -149,12 +150,15 @@ def annotate(db: sqlite3.Connection, cfg: dict, batch: list[dict]) -> None:
                 m["suspect"] = m["suspect"] or any(poses_as_instructions(f"{name}\n{text}")
                                                    for name, text in m["attachment_texts"])
     # thread labels for the model; for a thread's first message also its current state and tasks already from it
-    states = dict(db.execute("SELECT conversation, state FROM threads"))
+    # a thread that touches an account that is off gives the model nothing it wrote about that account
+    hidden = off_threads(db, cfg)
+    states = {c: s for c, s in db.execute("SELECT conversation, state FROM threads") if c not in hidden}
     tasks: dict[int, list[str]] = {}
     for conversation, text in db.execute(
             "SELECT m.conversation, i.text FROM items i JOIN messages m ON m.id = i.message_id "
             "WHERE i.kind = 'action' AND i.status = 'open' ORDER BY i.id"):
-        tasks.setdefault(conversation, []).append(text)
+        if conversation not in hidden:
+            tasks.setdefault(conversation, []).append(text)
     labels: dict[int, str] = {}
     for m in batch:
         if m["conversation"] not in labels:
@@ -162,6 +166,12 @@ def annotate(db: sqlite3.Connection, cfg: dict, batch: list[dict]) -> None:
             m["tstate"] = states.get(m["conversation"])
             m["topen"] = tasks.get(m["conversation"])
         m["tlabel"] = labels[m["conversation"]]
+
+
+def off_threads(db: sqlite3.Connection, cfg: dict) -> set[int]:
+    """Conversations with a stored message from an account that is off."""
+    return {c for c, account in db.execute("SELECT DISTINCT conversation, account FROM messages")
+            if not account_on(cfg, account or "")}
 
 
 def classify(db: sqlite3.Connection, cfg: dict, mail: Intake, now: dt.datetime) -> tuple[set[str], list[int]]:

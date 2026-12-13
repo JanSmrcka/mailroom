@@ -9,6 +9,7 @@ import datetime as dt
 import re
 
 from . import llm, prompts
+from .pipeline import off_threads
 from .sources import account_on
 from .store import opened
 from .text import poses_as_instructions, quoted, shorten
@@ -28,6 +29,10 @@ def draft_reply(cfg: dict, item_id: int) -> dict:
             "LEFT JOIN threads t ON t.conversation = m.conversation WHERE i.id = ?", (item_id,)).fetchone()
         if not row or not row["body"]:
             raise SystemExit("K položce už není uložený text e-mailu (starší než body_retention_days).")
+        if not account_on(cfg, row["account"] or ""):
+            raise SystemExit(f"Účet {row['account']} je vypnutý – z jeho pošty koncept nevznikne.")
+        if row["conversation"] in off_threads(db, cfg):
+            row = {**dict(row), "state": None}  # thread state may describe mail of an account that is off
         earlier = [m for m in db.execute(
             "SELECT sent, sender, received, body, account FROM messages WHERE conversation = ? AND id != ? "
             "AND received < ? AND body IS NOT NULL ORDER BY received DESC LIMIT ?",
@@ -56,6 +61,8 @@ def draft_followup(cfg: dict, waiting_id: int) -> dict:
             "LEFT JOIN messages m ON m.id = w.message_id WHERE w.id = ?", (waiting_id,)).fetchone()
     if not row:
         raise SystemExit(f"Čekání {waiting_id} neexistuje.")
+    if not account_on(cfg, row["account"] or ""):
+        raise SystemExit(f"Účet {row['account']} je vypnutý – z jeho pošty koncept nevznikne.")
     days = (dt.datetime.now().astimezone() - dt.datetime.fromisoformat(row["sent_at"])).days
     person = re.sub(r"^(Ext|External)\s+", "", row["recipient"])
     user = (f"The reader is waiting for: {person}\nWhat is still needed: {row['question']}\n"

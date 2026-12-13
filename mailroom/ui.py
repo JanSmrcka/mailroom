@@ -92,6 +92,10 @@ def accounts(cfg: dict, names: set[str]) -> list[dict]:
 def set_account(cfg: dict, name: str, on: bool) -> dict:
     """Turns reading of an account on/off. The agent looks again on its next mailbox check."""
     with opened() as db:
+        if cfg["account_filter"] and not get_meta(db, "accounts"):
+            # without the agent's full list, converting the filter would switch on accounts nobody has seen
+            raise SystemExit("Agent ještě neviděl všechny účty. Počkejte na další kontrolu pošty, "
+                             "nebo upravte config.json ručně.")
         config.set_account(name, on, account_names(cfg, db))
         with db:
             db.execute("DELETE FROM meta WHERE key = 'mail_state'")

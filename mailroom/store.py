@@ -320,7 +320,7 @@ def backups() -> list[Path]:
 
 
 def restore(day: str | None = None) -> Path:
-    """Restores the database from a backup (without `day` from the newest). Goes through SQLite, not by
+    """Restores the database from a backup (no `day` = the newest). Goes through SQLite, not by
     copying the file: next to the live database lies a journal (-wal), which after a plain overwrite would
     replay into the restored database and corrupt it."""
     found = [f for f in backups() if day is None or f.stem[5:] == day]

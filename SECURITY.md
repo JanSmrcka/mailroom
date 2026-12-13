@@ -38,8 +38,8 @@ running under your macOS account is **not** something Mailroom defends against.
   goes to the model, also not as thread context for a reply check or a thread summary. What was
   stored before it was switched off stays in the database and is not deleted: its items are left
   out of Mail Actions and the menu bar, but older notes, the weekly review, notifications and the
-  people view can still show them, and a draft asked for by item ID on the command line still uses
-  the stored text (earlier messages of other off accounts are left out of it). An account whose
+  people view can still show them. No draft or follow-up is written from it, and a thread that
+  touches it gives the model neither its stored messages nor its thread state. An account whose
   name cannot be read is not read at all while any account is off. An account added to Mail later
   is read until you switch it off. When an account is switched on again, its mail of the last
   `lookback_hours` is sorted as new.
