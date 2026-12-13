@@ -193,7 +193,6 @@ export function reviewPath(stdout: string): string | null {
   return /^Hotovo:\s*(\S.*?)\s*$/m.exec(stdout)?.[1] ?? null;
 }
 
-/** A multi-line message on one line (list rows, HUD). */
 /**
  * Text from a mail (subject, error text quoting it) as plain text inside Markdown: one line with
  * every character that starts markup escaped, so it cannot render as an image (which would be
@@ -219,6 +218,7 @@ export function noLinks(text: string): string {
 /** Markdown written by the engine (see mdText) back as the plain text it stands for. */
 export const mdPlain = (markdown: string) => markdown.replace(/\\([\\`*_[\]<>|~#&!])/g, "$1");
 
+/** A multi-line message on one line (list rows, HUD). */
 export const oneLine = (text: string) => text.trim().replace(/\s*\n\s*/g, " ");
 
 /** Search keywords for a row: the texts and their words (Raycast matches a keyword from its start). */

@@ -6,6 +6,7 @@ import { join } from "path";
 import { promisify } from "util";
 import { ics } from "./dates";
 import {
+  Brief,
   Draft,
   Item,
   MeetingPrep,
@@ -164,8 +165,6 @@ export async function addRule(name: "mute" | "fyi" | "high", itemId: number): Pr
 export async function removeRule(ruleId: number): Promise<void> {
   await engine("rule", "remove", String(ruleId));
 }
-
-export type Brief = { title: string; brief: string; at: string; cached: boolean };
 
 /**
  * Summary of the whole thread of an item (or of a waiting row, with `waiting`); the background

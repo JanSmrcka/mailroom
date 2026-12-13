@@ -212,7 +212,7 @@ export default function Command() {
             />
           </List.Section>
           <List.Section title="Mail Accounts" subtitle="↵ turns reading on or off">
-            {!data?.accounts?.length && (
+            {!data?.accounts.length && (
               <List.Item
                 icon={Icon.Envelope}
                 title="No accounts yet"
@@ -220,7 +220,7 @@ export default function Command() {
                 actions={<ActionPanel>{files}</ActionPanel>}
               />
             )}
-            {data?.accounts?.map((a) => (
+            {data?.accounts.map((a) => (
               <List.Item
                 key={a.name}
                 icon={{ source: Icon.Envelope, tintColor: a.on ? Color.Green : Color.SecondaryText }}

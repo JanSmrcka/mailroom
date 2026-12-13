@@ -120,7 +120,7 @@ export type State = {
   rules: Rule[];
   quality: Quality;
   /** Mail accounts; `on` = read. Items of an account that is off are left out of everything above. */
-  accounts?: Account[];
+  accounts: Account[];
 };
 
 export type Account = { name: string; on: boolean };
@@ -167,6 +167,9 @@ export type MeetingPrep = {
 
 /** What a notification passes to the list command: a meeting to prepare for, or a row to select. */
 export type Launch = { meeting?: string; select?: string };
+
+/** A summary of a whole thread (`catchup`); `cached` = written earlier, not just now. */
+export type Brief = { title: string; brief: string; at: string; cached: boolean };
 
 export type Draft = {
   text: string;
