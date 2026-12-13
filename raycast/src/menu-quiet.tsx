@@ -1,7 +1,7 @@
 import { Icon, Image, MenuBarExtra, open, showHUD } from "@raycast/api";
 import { ReactNode } from "react";
 import { draft } from "./draft";
-import { Item, addToCalendar, isPromise, itemIcon, oneLine, setStatus, short, snoozedUntil } from "./lib";
+import { Item, addToCalendar, errorText, isPromise, itemIcon, oneLine, setStatus, short, snoozedUntil } from "./lib";
 import { Step, itemSteps } from "./plan";
 
 // The quiet sections of the menu bar – what is not counted in the badge: promises, snoozed tasks
@@ -16,7 +16,7 @@ export type Act = (command: Verb, id: number, label?: string) => () => Promise<v
 export const hud = (title: string, message?: string | null) =>
   showHUD(message ? `${title}: ${short(oneLine(message), 140)}` : title);
 
-export const failed = (what: string, e: unknown) => hud(what, (e as Error).message);
+export const failed = (what: string, e: unknown) => hud(what, errorText(e));
 
 export const go = (url: string) => () => open(url).catch((e) => failed("Could not open it", e));
 

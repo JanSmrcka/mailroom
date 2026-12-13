@@ -15,10 +15,25 @@ import {
   setAccount,
   writeReview,
 } from "./lib";
-import { checkMail } from "./mail";
+import { checkMail, reportFailure } from "./mail";
 
 const dot = (ok: boolean) => ({ source: Icon.CircleFilled, tintColor: ok ? Color.Green : Color.Red });
 const WARNING = { source: Icon.Warning, tintColor: Color.Orange };
+
+/** What the toast of a change made here says: while it runs, when it is done, when it failed. */
+type Say = { doing: string; done: string; failed: string };
+const SAY = {
+  stopOllama: { doing: "Stopping Ollama…", done: "Ollama stopped", failed: "Could not stop Ollama" },
+  startOllama: { doing: "Starting Ollama…", done: "Ollama started", failed: "Could not start Ollama" },
+  unload: { doing: "Unloading model…", done: "Model unloaded", failed: "Could not unload the model" },
+  pause: { doing: "Pausing agent…", done: "Agent paused", failed: "Could not pause the agent" },
+  resume: { doing: "Starting agent…", done: "Agent resumed", failed: "Could not resume the agent" },
+  removeRule: { doing: "Removing rule…", done: "Rule removed", failed: "Could not remove the rule" },
+} satisfies Record<string, Say>;
+const accountSay = (name: string, on: boolean): Say =>
+  on
+    ? { doing: `Turning on ${name}…`, done: `${name} is read`, failed: `Could not turn on ${name}` }
+    : { doing: `Turning off ${name}…`, done: `${name} is off`, failed: `Could not turn off ${name}` };
 
 /** Writes the weekly review note now (the agent writes it by itself once a week) and offers to open it. */
 async function review(): Promise<void> {
@@ -30,9 +45,7 @@ async function review(): Promise<void> {
     toast.message = path ? basename(path) : undefined;
     toast.primaryAction = path ? { title: "Open in Obsidian", onAction: () => open(noteUrl(path)) } : undefined;
   } catch (e) {
-    toast.style = Toast.Style.Failure;
-    toast.title = "Could not write the weekly review";
-    toast.message = (e as Error).message;
+    await reportFailure("Could not write the weekly review", e, toast);
   }
 }
 
@@ -43,17 +56,17 @@ export default function Command() {
   const paths = h?.paths ?? DEFAULT_PATHS;
   const quality = qualityLine(data?.quality);
 
-  const run = async (title: string, job: () => Promise<void>, wait = 1500) => {
-    const toast = await showToast({ style: Toast.Style.Animated, title });
+  const run = async (say: Say, job: () => Promise<void>, wait = 1500) => {
+    const toast = await showToast({ style: Toast.Style.Animated, title: say.doing });
     try {
       await job();
       await new Promise((r) => setTimeout(r, wait));
       revalidate();
       void refreshMenu();
       toast.style = Toast.Style.Success;
+      toast.title = say.done;
     } catch (e) {
-      toast.style = Toast.Style.Failure;
-      toast.message = (e as Error).message;
+      await reportFailure(say.failed, e, toast);
     }
   };
 
@@ -137,13 +150,13 @@ export default function Command() {
                     <Action
                       title="Stop Ollama"
                       icon={Icon.Stop}
-                      onAction={() => run("Stopping Ollama…", () => control("ollama", "stop"))}
+                      onAction={() => run(SAY.stopOllama, () => control("ollama", "stop"))}
                     />
                   ) : (
                     <Action
                       title="Start Ollama"
                       icon={Icon.Play}
-                      onAction={() => run("Starting Ollama…", () => control("ollama", "start"), 3000)}
+                      onAction={() => run(SAY.startOllama, () => control("ollama", "start"), 3000)}
                     />
                   )}
                   {files}
@@ -161,7 +174,7 @@ export default function Command() {
                     <Action
                       title="Unload Model from Memory"
                       icon={Icon.MemoryChip}
-                      onAction={() => run("Unloading model…", () => control("ollama", "unload"))}
+                      onAction={() => run(SAY.unload, () => control("ollama", "unload"))}
                     />
                   )}
                   {files}
@@ -184,13 +197,13 @@ export default function Command() {
                     <Action
                       title="Pause Agent"
                       icon={Icon.Pause}
-                      onAction={() => run("Pausing agent…", () => control("agent", "stop"))}
+                      onAction={() => run(SAY.pause, () => control("agent", "stop"))}
                     />
                   ) : (
                     <Action
                       title="Resume Agent"
                       icon={Icon.Play}
-                      onAction={() => run("Starting agent…", () => control("agent", "start"))}
+                      onAction={() => run(SAY.resume, () => control("agent", "start"))}
                     />
                   )}
                   {files}
@@ -218,13 +231,7 @@ export default function Command() {
                     <Action
                       title={a.on ? "Turn Off" : "Turn On"}
                       icon={a.on ? Icon.XMarkCircle : Icon.CheckCircle}
-                      onAction={() =>
-                        run(
-                          a.on ? `Turning off ${a.name}…` : `Turning on ${a.name}…`,
-                          () => setAccount(a.name, !a.on),
-                          200,
-                        )
-                      }
+                      onAction={() => run(accountSay(a.name, !a.on), () => setAccount(a.name, !a.on), 200)}
                     />
                     {files}
                   </ActionPanel>
@@ -245,7 +252,7 @@ export default function Command() {
                       title="Remove Rule"
                       icon={Icon.Trash}
                       style={Action.Style.Destructive}
-                      onAction={() => run("Removing rule…", () => removeRule(r.id), 200)}
+                      onAction={() => run(SAY.removeRule, () => removeRule(r.id), 200)}
                     />
                     {files}
                   </ActionPanel>

@@ -4,7 +4,7 @@ import {
   NO_MESSAGE, ago, days, draftHud, engineError, isReplied, isTask, keywords, menuBadge, oneLine, overdue,
   messageId, personName, personOf, pollUntil, problemsOf, qualityLine, replyScript, ruleText, runFinished, short, splitReplied,
   mdPlain, mdText, threads, until, itemMarkdown, mdQuote, byThread, threadSiblings, digestLine, itemTags,
-  checkOutcome, hasOpen, meetingOpen, meetingSummary, withLate,
+  checkOutcome, hasOpen, meetingOpen, meetingSummary, withLate, errorText,
 } from "../src/pure.ts";
 import type { Draft, Item, Waiting } from "../src/pure.ts";
 import { NOW, at, item, meeting, promise, waiting } from "./fixtures.ts";
@@ -306,4 +306,11 @@ test("how a mail check ended", () => {
     { ok: false, title: "Mail check failed", message: "Mail is not running" });
   assert.deepEqual(checkOutcome(null),
     { ok: false, title: "No result after 5 minutes", message: "The agent may still be running – see Mailroom Status" });
+});
+
+test("error text: the message of whatever was thrown", () => {
+  assert.equal(errorText(new Error("The engine did not answer in time")), "The engine did not answer in time");
+  assert.equal(errorText({ message: "launchctl failed" }), "launchctl failed");
+  assert.equal(errorText("plain text"), "plain text");
+  assert.equal(errorText(undefined), "undefined");
 });

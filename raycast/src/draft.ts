@@ -1,6 +1,6 @@
 import { Clipboard, Toast, closeMainWindow, open, showHUD, showToast } from "@raycast/api";
 import { runAppleScript } from "@raycast/utils";
-import { DraftResult, draftHud, oneLine, replyScript, requestDraft, short } from "./lib";
+import { DraftResult, draftHud, errorText, oneLine, replyScript, requestDraft, short } from "./lib";
 
 type Kind = "draft" | "followup";
 
@@ -25,7 +25,7 @@ async function draftInMail(kind: Kind, id: number): Promise<DraftResult> {
   try {
     await runAppleScript(replyScript(draft), { timeout: 30000 });
   } catch (e) {
-    const problem = (e as Error).message;
+    const problem = errorText(e);
     if (!draft.link) return at("clipboard", problem);
     // no reply window: at least land on the mail, the draft is one ⌘V away
     return open(draft.link).then(
@@ -36,7 +36,7 @@ async function draftInMail(kind: Kind, id: number): Promise<DraftResult> {
   try {
     await Clipboard.paste(draft.text);
   } catch (e) {
-    return at("reply", (e as Error).message);
+    return at("reply", errorText(e));
   }
   return at("pasted");
 }
@@ -59,7 +59,7 @@ export async function draft(kind: Kind, id: number, inWindow: boolean): Promise<
       result = await draftInMail(kind, id);
     } catch (e) {
       // nothing reached the clipboard
-      return await say("Drafting failed", Toast.Style.Failure, (e as Error).message);
+      return await say("Drafting failed", Toast.Style.Failure, errorText(e));
     }
     await showHUD(draftHud(result));
   } finally {

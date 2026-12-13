@@ -3,7 +3,7 @@ import { useCachedPromise } from "@raycast/utils";
 import { useState } from "react";
 import { KEYS } from "./keys";
 import { ago, catchUp, mdPlain, mdText } from "./lib";
-import { shownInView } from "./mail";
+import { reportFailure, shownInView } from "./mail";
 
 /** The whole thread summarised on demand; `id` is an item, or a waiting row when `waiting` is set. */
 export function CatchUp(props: { id: number; thread: string; link?: string | null; waiting?: boolean }) {
@@ -25,9 +25,7 @@ export function CatchUp(props: { id: number; thread: string; link?: string | nul
       toast.style = Toast.Style.Success;
       toast.title = "Summary refreshed";
     } catch (e) {
-      toast.style = Toast.Style.Failure;
-      toast.title = "Could not refresh the summary";
-      toast.message = (e as Error).message;
+      await reportFailure("Could not refresh the summary", e, toast);
     } finally {
       setRefreshing(false);
     }

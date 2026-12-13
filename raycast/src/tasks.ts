@@ -1,4 +1,4 @@
-import { Alert, Toast, confirmAlert, showToast } from "@raycast/api";
+import { Alert, confirmAlert } from "@raycast/api";
 import {
   Item,
   RuleTarget,
@@ -16,7 +16,7 @@ import {
   toTask,
   undoOf,
 } from "./lib";
-import { Run, Undo } from "./mail";
+import { Run, Undo, reportFailure } from "./mail";
 import { COMMAND } from "./plan";
 
 // What can be done with a task, a promise or a waiting row. A change of status can be undone from
@@ -133,6 +133,6 @@ export async function calendar(item: Item): Promise<void> {
   try {
     await addToCalendar(item);
   } catch (e) {
-    await showToast({ style: Toast.Style.Failure, title: "Could not add to Calendar", message: (e as Error).message });
+    await reportFailure("Could not add to Calendar", e);
   }
 }

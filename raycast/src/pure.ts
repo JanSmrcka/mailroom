@@ -166,6 +166,13 @@ export function checkOutcome(state: { health: Pick<Health, "last_error"> } | nul
     : { ok: true, title: "Mail checked", message: null };
 }
 
+/** What went wrong, as text: the message of an Error (or of anything that has one), else the value itself. */
+export function errorText(e: unknown): string {
+  if (e instanceof Error) return e.message;
+  if (typeof e === "object" && e !== null && "message" in e) return String(e.message);
+  return String(e);
+}
+
 /** Problems to show on top: a failed load (the rest is then stale), otherwise what health reports. */
 export function problemsOf(health: Pick<Health, "problems"> | undefined, error?: Error): string[] {
   return error ? [`The state cannot be loaded: ${error.message}`] : (health?.problems ?? []);

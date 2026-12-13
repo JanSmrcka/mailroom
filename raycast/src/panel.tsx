@@ -14,7 +14,7 @@ import {
 import { ReactElement, createContext, useContext } from "react";
 import { KEYS, KeyName, SHARED_KEYS } from "./keys";
 import { noteUrl } from "./lib";
-import { Mail } from "./mail";
+import { Mail, reportFailure } from "./mail";
 import { COPY_TITLE, panelOrder } from "./plan";
 
 // One set of actions and shortcuts for every row – the table of keys is in keys.ts, what each kind
@@ -48,7 +48,7 @@ export const copyEntry = (title: string): Entry => ({
 
 export const showStatus = () =>
   launchCommand({ name: "status", type: LaunchType.UserInitiated }).catch((e) =>
-    showToast({ style: Toast.Style.Failure, title: "Could not open Status", message: (e as Error).message }),
+    reportFailure("Could not open Status", e),
   );
 
 /**
