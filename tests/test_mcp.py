@@ -1,4 +1,5 @@
 """MCP server: what an MCP client may see and do."""
+import contextlib
 import io
 import json
 
@@ -43,7 +44,7 @@ class Server(StoreCase):
 
     def test_nothing_is_shared_until_an_account_is_named(self):
         items, _ = self.tool("open_items")
-        self.assertEqual((items["accounts"], items["tasks"], items["waiting_for_reply"]), ([], [], []))
+        self.assertEqual((items["shared_accounts"], items["tasks"], items["waiting_for_reply"]), (0, [], []))
 
     def test_only_named_accounts_and_only_the_minimum_go_out(self):
         self.share(["work"])
@@ -53,7 +54,7 @@ class Server(StoreCase):
                                                   "received", "replied", "snoozed_until"})
         self.assertEqual([w["question"] for w in items["waiting_for_reply"]], ["Approve the budget"])
         everything = json.dumps(items)
-        for secret in ("Secret body text", "Buy shoes", "alice@x", "message://"):
+        for secret in ("Secret body text", "Buy shoes", "alice@x", "message://", "Work"):
             self.assertNotIn(secret, everything, secret)
 
     def test_an_account_switched_off_is_not_shared_even_if_named(self):
@@ -73,8 +74,29 @@ class Server(StoreCase):
         self.assertEqual(self.items("status", f"id = {shoes}"), [("open",)])
         self.assertTrue(self.tool("set_status", id=deploy, status="delete")[1])
         self.assertTrue(self.tool("set_status", id="1; DROP", status="done")[1])
-        self.assertEqual(self.tool("snooze", id=deploy, until="2026-12-20")[0]["snoozed_until"], "2026-12-20")
+        self.assertEqual(self.tool("snooze", id=deploy, until="2026-12-20")[0]["snoozed_until"], "2026-12-20T08:00")
         self.assertEqual(self.items("snoozed_until", f"id = {deploy}"), [("2026-12-20T08:00",)])
+
+    def test_names_never_carry_an_address(self):
+        self.assertEqual([mcp.person(x) for x in ("Alice", "alice@x", "Alice <alice@x>", "", None, "<a@x>")],
+                         ["Alice", "?", "Alice", "?", "?", "?"])
+
+    def test_bad_requests_and_failures_keep_the_server_alive(self):
+        self.share(["Work"])
+        self.patch(mcp, "open_items", lambda cfg: (_ for _ in ()).throw(RuntimeError("boom")))
+        with contextlib.redirect_stderr(io.StringIO()):   # the traceback goes to the local log only
+            replies = self.talk({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": []},
+                                {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                                 "params": {"name": "open_items", "arguments": "x"}},
+                                {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "open_items"}},
+                                {"jsonrpc": "2.0", "id": 4, "result": {}},
+                                {"jsonrpc": "2.0", "id": 5, "method": "initialize",
+                                 "params": {"protocolVersion": "1999"}})
+        self.assertEqual([r["id"] for r in replies], [1, 2, 3, 5])     # the client's own response gets no answer
+        self.assertEqual([replies[0]["error"]["code"], replies[1]["error"]["code"]], [-32602, -32602])
+        self.assertEqual((replies[2]["result"]["isError"], replies[2]["result"]["content"][0]["text"]),
+                         (True, "Mailroom failed on this call."))
+        self.assertEqual(replies[3]["result"]["protocolVersion"], mcp.PROTOCOL)
 
     def test_garbage_on_the_wire_gets_an_error_not_a_crash(self):
         out = io.StringIO()

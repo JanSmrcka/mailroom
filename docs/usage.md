@@ -131,7 +131,8 @@ Restore with the command, not by copying the file: SQLite keeps a write-ahead lo
 
 **Nothing is shared until you name accounts** in `mcp_accounts`, for example `["Work"]`. Only open
 items of those accounts go out, and only the task text, kind, dates, priority, sender name and
-thread title. Bodies, excerpts, quotes, addresses, links and thread summaries never do. A cloud
+thread title. Bodies, excerpts, quotes, e-mail addresses (also in place of a missing name), account
+names, links and thread summaries never do. A cloud
 client (Claude Desktop) sends what it gets to its provider, so name only accounts whose mail you
 may share with that service.
 

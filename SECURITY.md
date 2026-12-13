@@ -32,7 +32,7 @@ running under your macOS account is **not** something Mailroom defends against.
 - The MCP server (`mailroom.py mcp`) answers only the client that started it, over stdin/stdout. It
   shares nothing until you name accounts in `mcp_accounts`, and then only the open items of those
   accounts, with task text, kind, dates, priority, sender name and thread title (no bodies,
-  excerpts, quotes, addresses or links). **A cloud client such as Claude Desktop sends this to its
+  excerpts, quotes, e-mail addresses, account names or links). **A cloud client such as Claude Desktop sends this to its
   provider:** it leaves your machine. The texts come from e-mail, so a crafted mail can try to steer
   the client's model. The server offers only reversible actions (done, not a task, reopen, undo,
   snooze), and only on shared items.
