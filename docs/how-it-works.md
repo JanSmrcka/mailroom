@@ -50,6 +50,7 @@ mailroom/
   meetings.py          meetings from Calendar
   store.py             database schema, migrations, pruning, backup and restore
   ui.py, drafts.py, jobs.py   state and commands for Raycast, drafts, jobs for the agent
+  mcp.py               MCP server: open items of the accounts in mcp_accounts, for an MCP client
   directory.py         the per-person view
   feedback.py          feedback from clicks: task precision, eval samples, rule suggestions
   review.py            weekly review note

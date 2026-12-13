@@ -32,6 +32,7 @@ trade speed and memory against how much of each mail the model sees; batches ada
 | `source` | `apple_mail` | Where mail is read from (`mailroom/sources/`); Apple Mail is the only one so far. |
 | `mail_dir` | `~/Library/Mail` | Where Apple Mail keeps its data. |
 | `accounts_off` | `[]` | Accounts (names from `--list-folders`, any case) that are not read at all: none of their mail goes to the model, and their items are left out of Raycast, notifications, the morning digest and the weekly review. Also switched in Mailroom Status. An account added to Mail later is read until you switch it off. |
+| `mcp_accounts` | `[]` | Accounts whose open items an MCP client may see (`mailroom.py mcp`, see [usage](usage.md#claude-desktop-and-other-mcp-clients)). None by default; a cloud client sends them to its provider. |
 | `account_filter` | `""` | Older, narrower switch: only accounts whose name contains this text are read; empty = all. The first switch in Mailroom Status turns it into `accounts_off` (once the agent has seen all accounts). Like `accounts_off`, it also limits whose replies count in a thread. |
 | `folders` | `inbox` | `inbox`, or `all` (everything except sent, trash, junk, drafts, archive). |
 | `ollama_url` | `http://localhost:11434` | Ollama endpoint. |
