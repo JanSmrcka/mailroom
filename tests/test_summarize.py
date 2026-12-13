@@ -45,6 +45,15 @@ class Summarize(StoreCase):
         self.assertIn("Subject: Bug", self.prompts[1])
         self.assertNotIn("### EMAIL 1\n", self.prompts[1])
 
+    def test_a_reply_that_is_not_json_is_asked_for_once_more(self):
+        self.answers("not json", summary(fyi=[{"email": 1, "note": "ok"}]))
+        self.assertEqual(summarize([mail(1)], self.cfg)["fyi"], [{"email": 1, "note": "ok"}])
+        self.answers("not json", "[1, 2]", "never asked")
+        with self.assertRaises(llm.Failed) as failed:
+            llm.chat_json(self.cfg, "system", "user", {}, "Nevyšlo to.")
+        self.assertEqual(failed.exception.code, "Nevyšlo to.")
+        self.assertEqual(len(self.prompts), 4)
+
 
 if __name__ == "__main__":
     unittest.main()

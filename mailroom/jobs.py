@@ -32,7 +32,8 @@ def catch_up(db: sqlite3.Connection, cfg: dict, arg: str) -> str:
         raise SystemExit("Vlákno už v Mailu není.")
     mine = frozenset(my_addresses(db))
     user = prompts.thread_prompt(messages, prompts.char_budget(cfg, 0.7), prompts.reader_name(cfg), mine)
-    data = _json(cfg, prompts.catchup_system(cfg), user, prompts.CATCHUP_SCHEMA)
+    data = llm.chat_json(cfg, prompts.catchup_system(cfg), user, prompts.CATCHUP_SCHEMA,
+                         "Model nevrátil shrnutí ve správném tvaru – zkuste to znovu.")
     tasks = [r[0] for r in db.execute(
         "SELECT i.text FROM items i JOIN messages m ON m.id = i.message_id WHERE m.conversation = ? "
         "AND i.kind = 'action' AND i.status = 'open' AND i.snoozed_until IS NULL AND m.sent = 0", (conversation,))]
@@ -43,15 +44,6 @@ def catch_up(db: sqlite3.Connection, cfg: dict, arg: str) -> str:
             "ON CONFLICT(conversation) DO UPDATE SET brief = excluded.brief, brief_at = excluded.brief_at",
             (conversation, thread_title(messages[-1]["subject"]), brief, dt.datetime.now().astimezone().isoformat()))
     return brief
-
-
-def _json(cfg: dict, system: str, user: str, schema: dict) -> dict:
-    """Model reply as a dict; invalid JSON is retried once."""
-    for attempt in (1, 2):
-        data = llm.parse(llm.chat(cfg, system, user, schema))
-        if data is not None:
-            return data
-    raise SystemExit("Model nevrátil shrnutí ve správném tvaru – zkuste to znovu.")
 
 
 def _render(data: dict, messages: list[dict], mine: frozenset, tasks: list[str]) -> str:

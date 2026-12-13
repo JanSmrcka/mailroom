@@ -86,6 +86,16 @@ def chat(cfg: dict, system: str, user: str, schema: dict | None = None) -> str:
     return printable(reply["message"]["content"])
 
 
+def chat_json(cfg: dict, system: str, user: str, schema: dict, error: str) -> dict:
+    """The model's reply as a JSON object (see parse). A reply that is not one is asked for once more;
+    when that fails too, Failed(error)."""
+    for _ in range(2):
+        data = parse(chat(cfg, system, user, schema))
+        if data is not None:
+            return data
+    raise Failed(error)
+
+
 def reply_tokens(cfg: dict) -> int:
     """Reply length cap: grows with context, because batches grow with it too."""
     return max(MIN_REPLY_TOKENS, cfg["num_ctx"] // 4)

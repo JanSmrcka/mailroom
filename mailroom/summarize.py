@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-
 from . import llm, prompts
 from .text import error_line
 
@@ -92,8 +91,5 @@ def _batches(texts: list[tuple[int, str]], budget: int) -> list[list[tuple[int, 
 
 def _classify(cfg: dict, system: str, user: str) -> dict:
     """Model reply as a dict; invalid JSON is retried once."""
-    for attempt in (1, 2):
-        data = llm.parse(llm.chat(cfg, system, user, prompts.SCHEMA))
-        if data is not None:
-            return data
-    raise SystemExit("Model dvakrát nevrátil platný JSON – zkuste jiný model.")
+    return llm.chat_json(cfg, system, user, prompts.SCHEMA,
+                         "Model dvakrát nevrátil platný JSON – zkuste jiný model.")
