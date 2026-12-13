@@ -11,11 +11,46 @@ from urllib.parse import quote
 
 from . import notifications
 from .people import my_addresses, same_person
-from .store import SHOWN, hidden_accounts, marks
+from .store import SHOWN, get_meta, hidden_accounts, marks, set_meta
 
 CALENDAR_DB = Path.home() / "Library" / "Group Containers" / "group.com.apple.calendar" / "Calendar.sqlitedb"
 APPLE_EPOCH = 978307200  # the calendar counts seconds since 2001-01-01
 CANCELLED = 3            # CalendarItem.status of a cancelled meeting
+REREAD = dt.timedelta(minutes=10)  # the calendar is read again at the latest after this, even unchanged
+
+
+def current(db: sqlite3.Connection, now: dt.datetime, hours: float) -> tuple[list[dict] | None, bool]:
+    """Upcoming meetings for the agent's every-minute check, and whether they were just read from
+    Calendar. Calendar is read only when its files changed or REREAD has passed; otherwise the
+    meetings stored at the last read are used. None = the calendar can't be read now."""
+    stamp, last = _calendar_stamp(), json.loads(get_meta(db, "calendar_read") or "{}")
+    if stamp is not None and last.get("stamp") == stamp \
+            and now - dt.datetime.fromisoformat(last["at"]) < REREAD:
+        return _stored_within(db, now, hours), False
+    found = upcoming_meetings(now, hours)
+    if found is not None and stamp is not None:
+        with db:
+            set_meta(db, "calendar_read", json.dumps({"stamp": stamp, "at": now.isoformat()}))
+    return found, True
+
+
+def _calendar_stamp() -> float | None:
+    """When the calendar database (or its journal) last changed; None = it isn't there."""
+    stamps = []
+    for suffix in ("", "-wal"):
+        try:
+            stamps.append(Path(str(CALENDAR_DB) + suffix).stat().st_mtime)
+        except OSError:
+            pass
+    return max(stamps) if stamps else None
+
+
+def _stored_within(db: sqlite3.Connection, now: dt.datetime, hours: float) -> list[dict]:
+    """Meetings stored at the last calendar read, in the same shape as upcoming_meetings."""
+    end = now + dt.timedelta(hours=hours)
+    return [{"key": m["key"], "title": m["title"], "start": start, "attendees": json.loads(m["attendees"])}
+            for m in db.execute("SELECT * FROM meetings WHERE start > ? ORDER BY start", (now.isoformat(),))
+            if (start := dt.datetime.fromisoformat(m["start"])) <= end]
 
 
 def upcoming_meetings(now: dt.datetime, hours: float = 24, limit: int = 30) -> list[dict] | None:
@@ -81,12 +116,14 @@ def related_items(db: sqlite3.Connection, attendees: list[dict], off: str = "[]"
     }
 
 
-def prep_meetings(db: sqlite3.Connection, cfg: dict, now: dt.datetime, meetings: list[dict] | None) -> None:
+def prep_meetings(db: sqlite3.Connection, cfg: dict, now: dt.datetime, meetings: list[dict] | None,
+                  fresh: bool = True) -> None:
     """Stores upcoming meetings for the UI and shortly before a meeting notifies what is pending with
     attendees. Notifies once; while there is nothing to say, retries each run until the meeting starts."""
     if meetings is None:
         return  # calendar can't be read: leave what we know from before
-    _remember(db, meetings)
+    if fresh:  # meetings taken from the store are already there
+        _remember(db, meetings)
     minutes = cfg.get("meeting_prep_minutes")
     for m in meetings:
         left = (m["start"] - now).total_seconds() / 60

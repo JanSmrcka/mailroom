@@ -61,11 +61,14 @@ def wake(db: sqlite3.Connection, cfg: dict, now: dt.datetime) -> set[str]:
 def upkeep(db: sqlite3.Connection, cfg: dict, now: dt.datetime) -> None:
     """What happens after every regular run: notifications (meeting, long wait, stale tasks), morning
     digest, weekly review, cleanup and backup."""
-    meetings.prep_meetings(db, cfg, now, meetings.upcoming_meetings(now, hours=MEETING_HOURS))
+    meetings.prep_meetings(db, cfg, now, *meetings.current(db, now, MEETING_HOURS))
     notifications.notify_waiting(cfg, waiting.nudge(db, cfg, now, notifications.MAX_PER_RUN), now)
     notifications.notify_stale(cfg, tracking.stale_tasks(db, cfg, now))
     notifications.digest(db, cfg, now)
-    store.prune(db, cfg, now)
+    if store.get_meta(db, "last_prune") != f"{now:%Y-%m-%d}":  # once a day is enough
+        store.prune(db, cfg, now)
+        with db:
+            store.set_meta(db, "last_prune", f"{now:%Y-%m-%d}")
     store.backup(db, cfg, now)
     review.weekly(db, cfg, now)
 

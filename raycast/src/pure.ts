@@ -1,6 +1,6 @@
 // Logic without Raycast imports, so it can be tested with plain `node --test`.
 
-import type { Draft, Health, Item, Meeting, Person, Quality, Rule, State, Waiting } from "./types";
+import type { Draft, Health, Item, Meeting, Person, Quality, Rule, RunStatus, State, Waiting } from "./types";
 
 export type * from "./types";
 
@@ -188,9 +188,8 @@ export function keywords(...texts: (string | null | undefined)[]): string[] {
   return [...new Set([...whole, ...words])];
 }
 
-type Ran = Pick<Health, "last_run" | "last_error">;
 /** Did the agent finish a run since `before`? A new error counts: the run ended, badly. */
-export const runFinished = (before: Ran, now: Ran) =>
+export const runFinished = (before: RunStatus, now: RunStatus) =>
   now.last_run !== before.last_run || (!!now.last_error && now.last_error !== before.last_error);
 
 /**

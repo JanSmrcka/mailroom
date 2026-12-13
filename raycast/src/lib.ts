@@ -11,6 +11,7 @@ import {
   MeetingPrep,
   PersonState,
   PersonSummary,
+  RunStatus,
   State,
   engineError,
   isClosable,
@@ -54,8 +55,24 @@ async function engine(...args: string[]): Promise<string> {
   }
 }
 
-export async function load(): Promise<State> {
-  return JSON.parse(await engine("items"));
+let loading: Promise<State> | null = null;
+
+/**
+ * The whole state. Calls that overlap (a view and the one it was opened from reloading together)
+ * share one engine process instead of starting one each.
+ */
+export function load(): Promise<State> {
+  loading ??= engine("items")
+    .then((out) => JSON.parse(out) as State)
+    .finally(() => {
+      loading = null;
+    });
+  return loading;
+}
+
+/** Only when the agent last ran and how it ended – cheap enough to poll. */
+async function runStatus(): Promise<RunStatus> {
+  return JSON.parse(await engine("run-status"));
 }
 
 /**
@@ -164,9 +181,10 @@ const CHECK = { every: 5000, cap: 5 * 60000 };
  * Returns the state after the run; null when nothing happened within about 5 minutes.
  */
 export async function checkMailAndWait(): Promise<State | null> {
-  const before = (await load()).health;
+  const before = await runStatus();
   await checkMailNow();
-  return pollUntil(load, (state) => runFinished(before, state.health), CHECK);
+  const after = await pollUntil(runStatus, (status) => runFinished(before, status), CHECK);
+  return after ? load() : null;
 }
 
 /** The menu bar re-reads the state now instead of at its next 5-minute tick. */

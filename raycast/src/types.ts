@@ -78,6 +78,9 @@ export type Health = {
   problems: string[];
 };
 
+/** What `run-status` returns: when the agent last ran and how it ended. */
+export type RunStatus = Pick<Health, "last_run" | "last_error">;
+
 /**
  * How the model's tasks turned out by the reader's clicks in the last `days` days: real = marked
  * done, wrong = "Not a Task", missed = notes the reader made into tasks; precision = 0…1.

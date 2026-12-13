@@ -97,6 +97,7 @@ number that was not in the task, or when the e-mail contains text aimed at an as
 python3 mailroom.py                      # sort mail that arrived since the last run
 python3 mailroom.py --hours 48           # re-summarise a fixed window (tasks are left alone)
 python3 mailroom.py items                # state as JSON: tasks, invitations, waiting, meetings, health
+python3 mailroom.py run-status           # only when the agent last ran and its error (cheap)
 python3 mailroom.py done 12              # close item 12; also: dismiss 12 (not a task), reopen 12
 python3 mailroom.py undo 12              # take back the last status change of item 12
 python3 mailroom.py keep 12              # still open (clears the "replied" mark)

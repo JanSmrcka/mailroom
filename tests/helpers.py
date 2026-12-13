@@ -130,6 +130,7 @@ class StoreCase(unittest.TestCase):
         self.patch(config, "CONFIG_DIR", self.root)
         # tests never read the real mailbox: whatever mailbox does not stub out fails here
         self.patch(sources, "get", lambda cfg: self.fail("test reached the real mail source"))
+        self.patch(meetings, "CALENDAR_DB", self.root / "Calendar.sqlitedb")   # not the real calendar
         self.cfg = {**config.DEFAULT_CONFIG, "output_dir": str(self.root / "notes"), "model": "test",
                     "notify": "actions"}
         self.db = store.open_store()

@@ -9,6 +9,7 @@
 Commands for the UI (the result is JSON on stdout):
 
     items                          state: tasks, invitations, waiting, meetings, health
+    run-status                     only the last run and its error (cheap; for waiting on a run)
     done | reopen | dismiss ID     status of a task, invitation or promise;  undo ID = revert the last change
     keep ID                        the open task still stands (clears the "replied" mark)
     unwait ID / rewait ID          no longer waiting for a reply / revert that
@@ -48,7 +49,7 @@ from .text import error_line
 
 COMMANDS = ["run", "items", "done", "reopen", "dismiss", "undo", "keep", "unwait", "rewait", "snooze", "wake", "due", "task", "draft",
             "followup", "catchup", "people", "person", "meeting", "suggest", "review", "rule", "agent", "ollama",
-            "restore", "accounts", "account", "mcp"]
+            "restore", "accounts", "account", "mcp", "run-status"]
 
 
 def main() -> None:
@@ -153,6 +154,9 @@ def _command(cfg: dict, command: str, rest: list[str]):
     """Command from the UI; whatever it returns is printed as JSON."""
     if command == "items":
         return ui.state(cfg)
+    if command == "run-status":
+        with store.opened() as db:
+            return {key: store.get_meta(db, key) for key in ("last_run", "last_error")}
     if command in ("agent", "ollama"):
         return services.control(cfg, command, rest[0] if rest else "")
     if command == "rule":
