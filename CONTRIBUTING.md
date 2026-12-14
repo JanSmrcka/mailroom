@@ -46,8 +46,8 @@ your real data. `tests/helpers.py` provides two base classes:
 
 Helpers such as `mail()`, `invitation()`, `summary()`, `action()` and `write_emlx()` build messages,
 model answers and `.emlx` files. A new test should use these and must not read `~/Library/Mail`,
-`~/.config/mailroom` or call Ollama. Only `tests/eval_model.py` talks to a real model, and it is
-not part of the unit tests.
+`~/.config/mailroom` or call Ollama. Only `tests/eval_model.py` and `tests/eval_injection.py` talk to a real model,
+and they are not part of the unit tests.
 
 In `raycast/`, the logic lives in modules without Raycast imports (`pure.ts`, `plan.ts`, `dates.ts`,
 `launch.ts`, `keys.ts`) so that it can be tested with plain Node. `tests/keys.test.ts` checks the
@@ -87,6 +87,7 @@ prompt, to the answer schema or to how e-mails are formatted for the model must 
 ```bash
 python3 tests/eval_model.py          # before and after your change
 python3 tests/eval_model.py --mine   # optional: on your own judged mail
+python3 tests/eval_injection.py      # for changes that touch prompt injection (#9)
 ```
 
 Put the before/after score and the model name into the pull request. Do not paste output of

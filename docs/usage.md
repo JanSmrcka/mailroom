@@ -166,6 +166,7 @@ id). The weekly review is written to `<year>-W<week> Mail review.md`.
 ```bash
 python3 tests/eval_model.py          # fictional mails from tests/samples.json, real model from your config
 python3 tests/eval_model.py --mine   # your own mail: e-mails you judged in the UI (done / not a task)
+python3 tests/eval_injection.py      # how far an instruction buried in a long mail gets (see SECURITY.md)
 ```
 
 The script prints where the model put each mail, what was expected and the score; on the samples it

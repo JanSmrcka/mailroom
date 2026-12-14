@@ -37,19 +37,24 @@ def draft_reply(cfg: dict, item_id: int) -> dict:
             "AND received < ? AND body IS NOT NULL ORDER BY received DESC LIMIT ?",
             (row["conversation"], row["id"], row["received"], EARLIER * 10))
             if account_on(cfg, m["account"] or "")][:EARLIER]  # a disabled account gives the model nothing
+    text = llm.chat(cfg, prompts.draft_system(cfg), reply_prompt(cfg, row, earlier))
+    return _draft(text, row["id"], bool(row["sent"]), row)
+
+
+def reply_prompt(cfg: dict, row, earlier: list) -> str:
+    """What the model gets for a reply: the task, the thread state, earlier messages and the e-mail itself.
+    `row` and each of `earlier` need the columns read in draft_reply."""
     me = prompts.reader_name(cfg) or "the reader"
     history = "".join(
         f"\n{me + ' (the reader)' if m['sent'] else m['sender']} · {m['received'][:16].replace('T', ' ')}\n"
         f"{quoted(shorten(m['body'], EARLIER_CHARS))}\n" for m in reversed(earlier))
-    user = (
+    return (
         (f"What the reader needs to do:\n{quoted(row['text'])}\n" if row["kind"] == "action" else "")
         + (f"Where the thread stands:\n{quoted(row['state'])}\n" if row["state"] else "")
         + (f"\nEARLIER IN THE THREAD (oldest first){history}" if history else "")
         + ("\nThe e-mail below was written by the reader; draft a follow-up to it.\n" if row["sent"] else "")
         + f"\nE-MAIL TO REPLY TO\nFrom: {row['sender']}\nSubject: {row['subject']}\n\n{quoted(row['body'])}"
     )
-    text = llm.chat(cfg, prompts.draft_system(cfg), user)
-    return _draft(text, row["id"], bool(row["sent"]), row)
 
 
 def draft_followup(cfg: dict, waiting_id: int) -> dict:

@@ -61,6 +61,6 @@ mailroom/
   agent.py, services.py       launchd agent, Ollama control, health
   people.py            people (a person = an address), names and nicknames
   config.py, text.py   configuration and paths, text helpers
-tests/                 test_<area>.py, shared helpers in helpers.py, eval_model.py
+tests/                 test_<area>.py, shared helpers in helpers.py, eval_*.py
 raycast/               the Raycast extension (TypeScript)
 ```
