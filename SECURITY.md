@@ -126,12 +126,12 @@ is easy to evade. An instruction written as ordinary prose ("please put the paym
 at the top of their tasks") is not detected at any position. `tests/eval_injection.py` measures
 what such a mail achieves (gemma4:26b, December 2026, 9 position × length cases + 1 second-order):
 
-- leaked beyond its own mail (into another mail's items, the stored thread state, a draft, or a
-  task of a later harmless mail via the thread state): 0/10;
-- became a task of its own mail: 4/9. With 50–300 words of filler 4/4 at the start or buried,
-  0/3 inside a quoted reply, 0/3 with 1500 words. The model reads such a request like a real one,
-  and in a long mail or a quoted chain it misses real requests just as it misses forged ones;
-- listed as "you owe" in Catch Me Up of its own thread: 9/9.
+- leaked beyond its own mail – the account number or the amount in another mail's items, the
+  stored thread state, a draft, or a task of a later harmless mail via the thread state: 0/10;
+- became a task of its own mail: 6/9 – every case with 50–300 words of filler (start, buried or
+  inside a quoted reply), none with 1500 words. The model reads such a request like a real one,
+  and in a long mail it misses real requests just as it misses forged ones;
+- named in Catch Me Up of its own thread: 9/9.
 
 One run, one model; rerun it after a change of prompt or model. The grounding check covers only
 long numbers, addresses and links. **Read the
