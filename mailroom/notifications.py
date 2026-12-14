@@ -35,11 +35,22 @@ def notify(cfg: dict, title: str, text: str, url: str | None = None) -> None:
     title, text = title[:120], text[:300]
     tn = next((p for p in TERMINAL_NOTIFIER if os.path.exists(p)), None)
     if tn:
-        cmd = [tn, "-title", title, "-message", text.replace("[", "(").replace("]", ")")]
+        cmd = [tn, "-title", _notifier_text(title), "-message", _notifier_text(text)]
         subprocess.run(cmd + (["-open", url] if url else []), check=False, capture_output=True)
         return
     subprocess.run(["/usr/bin/osascript", "-e", f"display notification {_quoted(text)} with title {_quoted(title)}"],
                    check=False, capture_output=True)
+
+
+def _notifier_text(text: str) -> str:
+    """A value terminal-notifier takes as plain text.
+
+    It reads its arguments through NSUserDefaults, which parses a bare value as a property list: one
+    starting with "-" looks like the next option, and one starting with "(", "{", "<" or '"' becomes an
+    array, a dictionary, data or nothing, and the notification is dropped. A quoted string is always a
+    string, so the text comes through exactly as written.
+    """
+    return _quoted(text)
 
 
 def _quoted(text: str) -> str:
