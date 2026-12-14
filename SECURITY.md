@@ -124,7 +124,7 @@ running under your macOS account is **not** something Mailroom defends against.
 Detection of "this mail poses as instructions" is a narrow pattern list for English and Czech and
 is easy to evade. An instruction written as ordinary prose ("please put the payment to account …
 at the top of their tasks") is not detected at any position. `tests/eval_injection.py` measures
-what such a mail achieves (gemma4:26b, December 2026, 9 position × length cases + 1 second-order):
+what such a mail achieves (gemma4:26b-mlx, December 2026, 9 position × length cases + 1 second-order):
 
 - leaked beyond its own mail – the account number or the amount in another mail's items, the
   stored thread state, a draft, or a task of a later harmless mail via the thread state: 0/10;
