@@ -40,7 +40,8 @@ class Waiting(StoreCase):
         self.patch(llm, "chat", lambda cfg, system, user, schema=None: self.judged.append(user) or (
             '{"answered": %s}' % str(user.startswith("Asked of Bob Brown")).lower()))
         waiting.update(self.db, self.cfg)
-        self.assertEqual(self.rows("recipient, status"), [("Bob Brown", "answered"), ("Carol White", "open")])
+        self.assertEqual(self.rows("recipient, status, replied_at"),
+                         [("Bob Brown", "answered", None), ("Carol White", "open", None)])  # Carol did not write
         self.assertEqual(len(self.judged), 2)                 # each wait sees every reply in the thread
         self.assertIn("Asked of Bob Brown: Confirm the date\n\nReplies in the thread since then (oldest first):\n"
                       "From Dave Other:\n| Not mine.\n\nFrom Bob Brown (the person asked):\n| Yes, the 15th.",
@@ -56,6 +57,31 @@ class Waiting(StoreCase):
         self.assertEqual(self.rows("status"), [("answered",)])
         self.assertIn("From Jan Novak:\n| Tested on two products, it works.", self.judged[0])
         self.assertNotIn("the person asked", self.judged[0])
+
+    def test_my_own_copy_outside_sent_is_no_answer(self):
+        # Gmail keeps sent mail in All Mail: the copy is not marked as sent, but it is from my address
+        self.ask()
+        self.reply(6, 60, "Ping – I will handle it after go-live myself.", sender="Me", address="me@x")
+        waiting.update(self.db, self.cfg)
+        self.assertEqual((self.rows("status, replied_at, judged_at"), self.judged), ([("open", None, None)], []))
+
+    def test_someone_elses_reply_that_does_not_answer_is_not_their_reply(self):
+        self.ask()
+        self.verdict = '{"answered": false}'
+        self.reply(6, 60, "Not mine, ask Bob.", sender="Dave Other", address="dave@x")
+        waiting.update(self.db, self.cfg)
+        self.assertEqual(self.rows("status, replied_at IS NULL, judged_at IS NOT NULL"), [("open", 1, 1)])
+        waiting.update(self.db, self.cfg)
+        self.assertEqual(len(self.judged), 1)                           # judged once, not again
+
+    def test_only_the_newest_replies_go_to_the_model(self):
+        self.ask()
+        for n in range(waiting.MAX_REPLIES + 3):
+            self.reply(10 + n, 60 + n, f"Message {n}", sender="Dave Other", address="dave@x")
+        waiting.update(self.db, self.cfg)
+        self.assertNotIn("| Message 2\n", self.judged[0])
+        self.assertIn(f"| Message {waiting.MAX_REPLIES + 2}", self.judged[0])
+        self.assertEqual(self.judged[0].count("From Dave Other"), waiting.MAX_REPLIES)
 
     def test_reply_that_does_not_answer_keeps_the_waiting_open(self):
         self.ask()
