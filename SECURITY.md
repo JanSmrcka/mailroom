@@ -168,8 +168,9 @@ anyone who can edit them there can tick or untick tasks, which closes or reopens
 
 - The model reads text you do not see in Mail: the text/plain alternative of an HTML mail, hidden
   HTML text and attachments. Text after a forged "On … wrote:" line is cut as quoted history.
-- The check "did they answer my question" asks the model. No DKIM or SPF result is used, so a
-  message with a forged sender inside the thread could end a wait.
+- The check "did they answer my question" asks the model about every message others wrote in the
+  thread since the question, not only the awaited person's. No DKIM or SPF result is used, so any
+  message in the thread, or one with a forged sender, could end a wait.
 - A reply draft is pasted into whichever window is frontmost about a second after Mail opens the
   reply.
 - PDF attachments are parsed by PDFKit and Word/RTF/ODT by `textutil`, without a sandbox.

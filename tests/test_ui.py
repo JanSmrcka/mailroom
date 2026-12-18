@@ -165,7 +165,7 @@ class State(StoreCase):
         quality = feedback.quality(self.db, dt.datetime.now().astimezone())
         self.assertEqual((quality["missed"], quality["real"]), (1, 0))           # … stays "missed"
         self.patch(services, "health", lambda cfg, db: {"problems": []})
-        state = ui.state(self.cfg)
+        state = ui.state(self.cfg, NOW)  # "recent" = the week before NOW, not before today
         self.assertEqual([(i["id"], bool(i["tasked"])) for i in state["recent"]], [(1, True), (2, True)])
 
     def test_suggestions_spare_people_and_threads_i_take_tasks_from(self):

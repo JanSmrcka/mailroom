@@ -1,7 +1,7 @@
 """Waiting for a reply: when it ends and when it speaks up.
 
-A wait ends when the very person being waited on writes in the thread after sending, and the model
-confirms they answered the question. The actual text of their messages read from Mail (in any
+A wait ends when someone writes in the thread after sending – usually the person being waited on, but a
+colleague who did it for them counts too – and the model confirms the question was answered. The actual text of their messages read from Mail (in any
 folder) is judged – a wait is never closed blindly.
 """
 
@@ -14,7 +14,7 @@ import sqlite3
 from . import llm, mailbox, prompts
 from .store import SHOWN, Scope
 from .people import same_person
-from .text import poses_as_instructions
+from .text import field, poses_as_instructions
 
 # an auto-reply is not an answer to the question
 AUTO_REPLY = re.compile(r"^\s*(automatic reply|automatická odpověď|out of office|mimo kancelář|autoreply)\s*:", re.I)
@@ -54,14 +54,19 @@ def update(db: sqlite3.Connection, cfg: dict, judge: bool = True) -> None:
 
 
 def _replies(w, thread: list[dict]) -> list[dict]:
-    """Thread messages from the awaited person sent after the question; oldest first. Matched
-    by address, without one by full name. Auto-replies don't count."""
-    def theirs(m: dict) -> bool:
-        sender = ((m.get("people") or {}).get("from") or [("", "")])[0]
-        if m["sent"] or m["received"].isoformat() <= w["sent_at"] or AUTO_REPLY.match(m["subject"] or ""):
-            return False
-        return sender[1] == w["address"] if w["address"] else same_person(w["recipient"], sender[0] or m["from"])
-    return sorted((m for m in thread if theirs(m)), key=lambda m: m["received"])
+    """Thread messages from others than the reader sent after the question; oldest first. Not only
+    the awaited person: a question sent to several people is often answered by another of them, or
+    in a branch of the thread with other people. Auto-replies don't count."""
+    def answer(m: dict) -> bool:
+        return not m["sent"] and m["received"].isoformat() > w["sent_at"] and not AUTO_REPLY.match(m["subject"] or "")
+    return sorted((m for m in thread if answer(m)), key=lambda m: m["received"])
+
+
+def _author(w, m: dict) -> str:
+    """Who wrote a reply, as the judge sees it; the awaited person is marked."""
+    name, address = ((m.get("people") or {}).get("from") or [("", "")])[0]
+    awaited = address == w["address"] if w["address"] else same_person(w["recipient"], name or m["from"])
+    return f"{field(name or m['from'] or address or '?')}{' (the person asked)' if awaited else ''}"
 
 
 def _answers(cfg: dict, w, replies: list[dict]) -> bool | None:
@@ -70,7 +75,8 @@ def _answers(cfg: dict, w, replies: list[dict]) -> bool | None:
     text = "\n\n".join(m["body"] for m in replies if m["body"])
     if not text.strip() or poses_as_instructions(text) or '"answered"' in text:
         return False
-    system, user = prompts.answered_prompt(cfg, w["recipient"], w["question"], text)
+    system, user = prompts.answered_prompt(cfg, w["recipient"], w["question"],
+                                           [(_author(w, m), m["body"]) for m in replies if m["body"]])
     reply = llm.chat(cfg, system, user, prompts.ANSWERED_SCHEMA)
     verdict = (llm.parse(reply) or {}).get("answered")
     return verdict if isinstance(verdict, bool) else None

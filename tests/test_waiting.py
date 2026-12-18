@@ -36,11 +36,26 @@ class Waiting(StoreCase):
         self.thread.append(asked)
         self.reply(6, 30, "Not mine.", sender="Dave Other", address="dave@x")
         self.reply(7, 60, "Yes, the 15th.")
+        # the (stubbed) model: only the date was given, the plan was not approved
+        self.patch(llm, "chat", lambda cfg, system, user, schema=None: self.judged.append(user) or (
+            '{"answered": %s}' % str(user.startswith("Asked of Bob Brown")).lower()))
         waiting.update(self.db, self.cfg)
         self.assertEqual(self.rows("recipient, status"), [("Bob Brown", "answered"), ("Carol White", "open")])
-        self.assertEqual(len(self.judged), 1)
-        self.assertIn("Asked of Bob Brown: Confirm the date\n\nTheir reply:\n| Yes, the 15th.", self.judged[0])
+        self.assertEqual(len(self.judged), 2)                 # each wait sees every reply in the thread
+        self.assertIn("Asked of Bob Brown: Confirm the date\n\nReplies in the thread since then (oldest first):\n"
+                      "From Dave Other:\n| Not mine.\n\nFrom Bob Brown (the person asked):\n| Yes, the 15th.",
+                      self.judged[0])
+        self.assertIn("From Bob Brown:\n| Yes, the 15th.", self.judged[1])   # for Carol's wait Bob is someone else
         self.assertEqual(people.my_addresses(self.db), {"me@x"})
+
+    def test_a_colleague_who_does_it_for_them_ends_the_wait(self):
+        # asked of two, the other one tested it; or the thread went on in a branch with other people
+        self.ask()
+        self.reply(6, 60, "Tested on two products, it works.", sender="Jan Novak", address="jan@x")
+        waiting.update(self.db, self.cfg)
+        self.assertEqual(self.rows("status"), [("answered",)])
+        self.assertIn("From Jan Novak:\n| Tested on two products, it works.", self.judged[0])
+        self.assertNotIn("the person asked", self.judged[0])
 
     def test_reply_that_does_not_answer_keeps_the_waiting_open(self):
         self.ask()
@@ -53,7 +68,8 @@ class Waiting(StoreCase):
         self.reply(8, 122, "BTW are you coming to lunch?")
         self.verdict = '```json\n{"answered": true}\n```'
         waiting.update(self.db, self.cfg)
-        self.assertIn("| Approved, go ahead.\n| \n| BTW are you coming to lunch?", self.judged[-1])
+        self.assertIn("| Approved, go ahead.\n\nFrom Bob Brown (the person asked):\n| BTW are you coming to lunch?",
+                      self.judged[-1])
         self.assertEqual(self.rows("status"), [("answered",)])
 
     def test_nothing_closes_without_a_clear_verdict(self):

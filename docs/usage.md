@@ -23,8 +23,9 @@ Back to the [README](../README.md).
   given a due date by hand.
 - A flag in Mail is a task: a flagged message (last 60 days) gets one even if the model sees none.
   Removing the flag closes it, flagging again reopens it.
-- Waiting for reply: what you asked of whom, taken from your sent mail. An entry ends when that
-  person writes in the thread and the model confirms the reply answers the question. Overdue
+- Waiting for reply: what you asked of whom, taken from your sent mail. An entry ends when someone
+  writes in the thread – that person, or a colleague who did it for them – and the model confirms
+  the question was answered (a decision or a plan for when it gets done counts too). Overdue
   entries are highlighted and you can have a follow-up drafted.
 - Promises you made in sent mail ("I will send it by Friday") are listed under "I promised".
 - Invitations close when you send a response, when the meeting has passed or when it is cancelled.

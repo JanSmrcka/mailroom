@@ -206,7 +206,7 @@ class PipelineCase(StoreCase):
 
     def _chat(self, cfg, system, user, schema=None):
         self.prompts.append((system, user))
-        if "check whether a reply answers" in system:
+        if "check whether replies in a thread answer" in system:
             return json.dumps({"answered": self.answered})
         answer = summary()
         for block in re.split(r"(?m)^### EMAIL ", user)[1:]:
